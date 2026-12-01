@@ -18,9 +18,9 @@ import {
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import {
-  createImageToModelTask,
-  createTextToModelTask,
-  downloadModelAsFile,
+  createImageToMeshyTask,
+  createTextToMeshyTask,
+  downloadMeshyModel,
   getStoredMeshyApiKey,
   pollMeshyTask,
   saveStoredMeshyApiKey,
@@ -47,9 +47,9 @@ export function AiModelGeneratorModal({
   activeShelfId,
   onModelGeneratedAndImport,
 }: AiModelGeneratorModalProps) {
-  const [apiKey, setApiKey] = useState(() => getStoredTripoApiKey())
+  const [apiKey, setApiKey] = useState(getStoredMeshyApiKey)
   const [showApiKey, setShowApiKey] = useState(false)
-  const [isKeySaved, setIsKeySaved] = useState(Boolean(getStoredTripoApiKey()))
+  const [isKeySaved, setIsKeySaved] = useState(Boolean(apiKey))
 
   const [mode, setMode] = useState<GeneratorMode>('image')
   const [selectedImage, setSelectedImage] = useState<File | null>(null)
@@ -57,8 +57,6 @@ export function AiModelGeneratorModal({
   const [textPrompt, setTextPrompt] = useState('')
   const [modelName, setModelName] = useState('')
   const [selectedShelfId, setSelectedShelfId] = useState(activeShelfId !== 'all' ? activeShelfId : '')
-  const [modelVersion, setModelVersion] = useState('v3.1-20260211')
-  const [imageOrientation, setImageOrientation] = useState<'align_image' | 'default'>('align_image')
   const [rotationDegrees, setRotationDegrees] = useState<number>(-90)
 
   // Generation status
@@ -66,7 +64,7 @@ export function AiModelGeneratorModal({
   const [progress, setProgress] = useState(0)
   const [statusMessage, setStatusMessage] = useState('')
   const [errorMessage, setErrorMessage] = useState('')
-  const [taskResult, setTaskResult] = useState<TripoTaskResult | null>(null)
+  const [taskResult, setTaskResult] = useState<MeshyTaskResult | null>(null)
   const [isImporting, setIsImporting] = useState(false)
 
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -106,7 +104,7 @@ export function AiModelGeneratorModal({
   if (!isOpen) return null
 
   const handleSaveApiKey = () => {
-    saveStoredTripoApiKey(apiKey)
+    saveStoredMeshyApiKey(apiKey)
     setIsKeySaved(true)
   }
 
@@ -148,7 +146,7 @@ export function AiModelGeneratorModal({
   const handleStartGeneration = async () => {
     const trimmedKey = apiKey.trim()
     if (!trimmedKey) {
-      setErrorMessage('Por favor, insira sua Chave de API da Tripo3D.')
+      setErrorMessage('Por favor, insira sua chave de API da Meshy.')
       return
     }
 
@@ -163,12 +161,12 @@ export function AiModelGeneratorModal({
     }
 
     // Save key automatically
-    saveStoredTripoApiKey(trimmedKey)
+    saveStoredMeshyApiKey(trimmedKey)
     setIsKeySaved(true)
 
     setIsGenerating(true)
     setProgress(5)
-    setStatusMessage('Iniciando comunicação com Tripo3D...')
+    setStatusMessage('Iniciando comunicação com a Meshy...')
     setErrorMessage('')
     setTaskResult(null)
 
@@ -178,30 +176,22 @@ export function AiModelGeneratorModal({
     try {
       let taskId = ''
       if (mode === 'image' && selectedImage) {
-        setStatusMessage('Fazendo upload da imagem...')
+        setStatusMessage('Preparando a imagem...')
         setProgress(15)
-        const imageToken = await uploadTripoImage(selectedImage, trimmedKey)
+        const imageUrl = await uploadMeshyImage(selectedImage)
 
         setStatusMessage('Criando tarefa de reconstrução 3D...')
         setProgress(25)
-        const ext = selectedImage.name.split('.').pop() || 'png'
-        taskId = await createImageToModelTask(imageToken, ext, trimmedKey, modelVersion, {
-          orientation: imageOrientation,
-          texture: true,
-          pbr: true,
-          textureAlignment: 'original_image',
-        })
+        taskId = await createImageToMeshyTask(imageUrl, trimmedKey)
       } else {
         setStatusMessage('Criando modelo a partir do prompt de texto...')
         setProgress(25)
-        taskId = await createTextToModelTask(textPrompt, trimmedKey, modelVersion, {
-          texture: true,
-          pbr: true,
-        })
+        taskId = await createTextToMeshyTask(textPrompt, trimmedKey)
       }
 
       setStatusMessage('Processando modelo 3D com IA...')
-      const result = await pollTripoTask(
+      const result = await pollMeshyTask(
+        mode,
         taskId,
         trimmedKey,
         (currentProgress, currentStatus) => {
@@ -219,7 +209,7 @@ export function AiModelGeneratorModal({
       const defaultName = modelName.trim() || (mode === 'text' ? textPrompt.slice(0, 30) : 'Modelo IA')
       setIsImporting(true)
       setStatusMessage('Baixando arquivo .GLB da IA...')
-      let file = await downloadModelAsFile(result.modelUrl, defaultName)
+      let file = await downloadMeshyModel(result.modelUrl, defaultName)
 
       if (rotationDegrees !== 0) {
         setStatusMessage('Alinhando rotação frontal do modelo 3D...')
@@ -229,7 +219,6 @@ export function AiModelGeneratorModal({
 
       setStatusMessage('Renderizando thumbnail e adicionando à biblioteca...')
       await onModelGeneratedAndImport(file, selectedShelfId, defaultName)
-      setIsImporting(false)
     } catch (err: any) {
       if (err.name === 'AbortError' || err.message?.includes('cancelada')) {
         setStatusMessage('Geração cancelada.')
@@ -238,6 +227,7 @@ export function AiModelGeneratorModal({
       }
     } finally {
       setIsGenerating(false)
+      setIsImporting(false)
       abortControllerRef.current = null
     }
   }
@@ -253,7 +243,6 @@ export function AiModelGeneratorModal({
     setImagePreviewUrl('')
     setTextPrompt('')
     setModelName('')
-    setImageOrientation('align_image')
     setRotationDegrees(-90)
     setTaskResult(null)
     setProgress(0)
@@ -272,7 +261,7 @@ export function AiModelGeneratorModal({
             </div>
             <div>
               <h3>Gerador 3D com Inteligência Artificial</h3>
-              <p className="ai-subtitle">Transforme fotos ou prompts em modelos 3D (.glb) usando a API Tripo3D</p>
+              <p className="ai-subtitle">Gere um GLB com a Meshy a partir de uma foto ou crie uma prévia de geometria a partir de um texto.</p>
             </div>
           </div>
           <button className="modal-close-btn" onClick={onClose} disabled={isGenerating} aria-label="Fechar">
@@ -285,16 +274,16 @@ export function AiModelGeneratorModal({
           <div className="ai-config-box">
             <div className="ai-config-header">
               <label className="ai-field-label">
-                <Key size={14} /> Chave de API da Tripo3D
+                <Key size={14} /> Chave de API da Meshy
               </label>
               <a
-                href="https://platform.tripo3d.ai"
+                href="https://www.meshy.ai/developers/keys"
                 target="_blank"
                 rel="noreferrer"
                 className="ai-api-link"
-                title="Obter chave no painel da Tripo"
+                title="Abrir painel de chaves da Meshy"
               >
-                <span>Obter chave gratuita</span>
+                <span>Obter chave</span>
                 <ExternalLink size={12} />
               </a>
             </div>
@@ -307,7 +296,7 @@ export function AiModelGeneratorModal({
                   setApiKey(e.target.value)
                   setIsKeySaved(false)
                 }}
-                placeholder="Insira sua chave (ex: tpo_live_...)"
+                placeholder="Insira sua chave da Meshy"
                 className="ai-input ai-key-input"
                 disabled={isGenerating}
               />
@@ -448,52 +437,21 @@ export function AiModelGeneratorModal({
               </select>
             </div>
 
-            <div className="ai-option-field">
-              <label className="ai-field-label">Versão do Modelo de IA</label>
-              <select
-                value={modelVersion}
-                onChange={(e) => setModelVersion(e.target.value)}
-                className="ai-select"
-                disabled={isGenerating}
-              >
-                <option value="v3.1-20260211">Tripo v3.1 (Mais Recente & Alta Definição)</option>
-                <option value="v3.0-20250812">Tripo v3.0 (Estável)</option>
-                <option value="v2.5-20250123">Tripo v2.5 (Rápido)</option>
-                <option value="P2-20260801">Tripo P2 (Produção)</option>
-                <option value="P1-20260311">Tripo P1</option>
-              </select>
-            </div>
-
             {mode === 'image' && (
-              <>
-                <div className="ai-option-field">
-                  <label className="ai-field-label">Enquadramento / Ângulo</label>
-                  <select
-                    value={imageOrientation}
-                    onChange={(e) => setImageOrientation(e.target.value as 'align_image' | 'default')}
-                    className="ai-select"
-                    disabled={isGenerating}
-                  >
-                    <option value="align_image">Alinhado à Foto Frontal (Recomendado)</option>
-                    <option value="default">Padrão da IA (Sem forçar rotação)</option>
-                  </select>
-                </div>
-
-                <div className="ai-option-field">
-                  <label className="ai-field-label">Girar Modelo (Ajuste Frontal)</label>
-                  <select
-                    value={rotationDegrees}
-                    onChange={(e) => setRotationDegrees(Number(e.target.value))}
-                    className="ai-select"
-                    disabled={isGenerating}
-                  >
-                    <option value={-90}>Girar -90° (Frontal para IA Tripo) [Padrão]</option>
-                    <option value={0}>0° (Sem Rotação / Original)</option>
-                    <option value={90}>Girar +90°</option>
-                    <option value={180}>Girar 180°</option>
-                  </select>
-                </div>
-              </>
+              <div className="ai-option-field">
+                <label className="ai-field-label">Girar Modelo (Ajuste Frontal)</label>
+                <select
+                  value={rotationDegrees}
+                  onChange={(e) => setRotationDegrees(Number(e.target.value))}
+                  className="ai-select"
+                  disabled={isGenerating}
+                >
+                  <option value={-90}>Girar -90° (padrão)</option>
+                  <option value={0}>0° (Sem Rotação / Original)</option>
+                  <option value={90}>Girar +90°</option>
+                  <option value={180}>Girar 180°</option>
+                </select>
+              </div>
             )}
           </div>
 
@@ -503,7 +461,7 @@ export function AiModelGeneratorModal({
               <div className="ai-progress-top">
                 <div className="ai-status-pulse">
                   <Loader2 size={18} className="spin-icon text-accent" />
-                  <span className="ai-status-label">{statusMessage || 'Processando com Tripo3D...'}</span>
+                  <span className="ai-status-label">{statusMessage || 'Processando com a Meshy...'}</span>
                 </div>
                 <span className="ai-progress-percent">{progress}%</span>
               </div>

@@ -30,6 +30,7 @@ import { generateModelThumbnail } from '../domain/thumbnail'
 import { rotateGlbModel } from '../domain/modelTransform'
 import type { GlobalSettings, ModelAsset, Shelf, ShelfViewerSettings, SortOption } from '../domain/types'
 import { shelfDatabase } from '../storage/db'
+import { copyModelToLocalFolder } from '../storage/localModelFolder'
 import {
   getStoredGlobalSettings,
   resolveViewerSettings,
@@ -41,7 +42,13 @@ import { AiModelGeneratorModal } from '../features/generator/AiModelGeneratorMod
 import { EditorPage } from '../features/editor/EditorPage'
 import { ModelViewerModal } from '../features/viewer/ModelViewerModal'
 import { ShelfShowcaseModal } from '../features/viewer/ShelfShowcaseModal'
-import { ensureModelFileDownloaded } from '../features/gdrive/googleDriveService'
+import {
+  ensureModelFileDownloaded,
+  getStoredUser,
+  isGoogleConnected,
+  runDriveLibraryOperation,
+  trashModelBackup,
+} from '../features/gdrive/googleDriveService'
 import { usePwaInstall } from '../pwa'
 import { launchDesktopPet, isTauriEnvironment } from '../features/desktop-pet/desktopPetService'
 import { ImportLocationModal } from '../features/import/ImportLocationModal'
@@ -102,6 +109,7 @@ export function App() {
 
   const fileInputRef = useRef<HTMLInputElement>(null)
   const thumbnailUrlsRef = useRef<Record<string, string>>({})
+  const deletingModelRef = useRef(false)
 
   // Theme effect
   useEffect(() => {
@@ -235,6 +243,7 @@ export function App() {
     setIsProcessing(true)
     setMessage('Importando modelo(s) 3D...')
     const imported: ModelAsset[] = []
+    let folderCopyFailures = 0
 
     for (const item of items) {
       try {
@@ -261,6 +270,7 @@ export function App() {
         const targetSettings = resolveViewerSettings(targetShelf?.settings, globalSettings, theme)
         const thumbnail = await generateModelThumbnail(processed.blob, targetSettings)
         await shelfDatabase.models.put({ ...model, file: processed.blob, thumbnail: thumbnail ?? undefined })
+        if (!await copyModelToLocalFolder(model.id)) folderCopyFailures++
 
         if (thumbnail) {
           const url = URL.createObjectURL(thumbnail)
@@ -291,7 +301,9 @@ export function App() {
       setMessage(
         `${imported.length} modelo(s) importado(s)${
           moveToSystemFolder ? ' e movido(s) para a pasta da biblioteca' : ''
-        } com sucesso.`
+        } com sucesso.` + (folderCopyFailures
+          ? ` ${folderCopyFailures} cópia(s) pendente(s) na pasta local. Sincronize em Armazenamento.`
+          : '')
       )
     }
 
@@ -318,20 +330,19 @@ export function App() {
         setMessage('Não foi possível obter o arquivo 3D para rotacionar.')
         return
       }
-      const stored = await shelfDatabase.models.get(model.id)
-      if (!stored) return
-
       const targetShelf = model.shelfId ? shelves.find((s) => s.id === model.shelfId) : undefined
       const targetSettings = resolveViewerSettings(targetShelf?.settings, globalSettings, theme)
       const rotatedFile = await rotateGlbModel(fileBlob, Math.PI / 2, model.name)
       const newThumbnail = await generateModelThumbnail(rotatedFile, targetSettings)
 
-      await shelfDatabase.models.put({
-        ...stored,
+      const updated = await shelfDatabase.models.update(model.id, {
         file: rotatedFile,
+        format: 'glb',
         thumbnail: newThumbnail ?? undefined,
         sizeBytes: rotatedFile.size,
       })
+      if (!updated) return
+      const copied = await copyModelToLocalFolder(model.id)
 
       if (newThumbnail) {
         if (thumbnailUrlsRef.current[model.id]) {
@@ -343,9 +354,11 @@ export function App() {
       }
 
       setModels((current) =>
-        current.map((m) => (m.id === model.id ? { ...m, sizeBytes: rotatedFile.size } : m))
+        current.map((m) => (m.id === model.id ? { ...m, format: 'glb', sizeBytes: rotatedFile.size } : m))
       )
-      setMessage(`Modelo "${model.name}" rotacionado 90° com sucesso.`)
+      setMessage(`Modelo "${model.name}" rotacionado 90°.` + (copied
+        ? ''
+        : ' A cópia na pasta local ficou pendente. Sincronize em Armazenamento.'))
     } catch (err) {
       console.error(err)
       setMessage('Erro ao rotacionar modelo 3D.')
@@ -370,7 +383,7 @@ export function App() {
         const modelSettings = resolveViewerSettings(modelShelf?.settings, globalSettings, theme)
         const newThumbnail = await generateModelThumbnail(stored.file, modelSettings)
         if (newThumbnail) {
-          await shelfDatabase.models.put({ ...stored, thumbnail: newThumbnail })
+          if (!await shelfDatabase.models.update(stored.id, { thumbnail: newThumbnail })) continue
           if (thumbnailUrlsRef.current[stored.id]) {
             URL.revokeObjectURL(thumbnailUrlsRef.current[stored.id])
           }
@@ -427,7 +440,7 @@ export function App() {
         if (stored?.file) {
           const thumb = await generateModelThumbnail(stored.file, resolvedSettings)
           if (thumb) {
-            await shelfDatabase.models.put({ ...stored, thumbnail: thumb })
+            if (!await shelfDatabase.models.update(stored.id, { thumbnail: thumb })) continue
             if (thumbnailUrlsRef.current[m.id]) {
               URL.revokeObjectURL(thumbnailUrlsRef.current[m.id])
             }
@@ -519,17 +532,30 @@ export function App() {
   }
 
   async function deleteModel(model: ModelAsset) {
-    if (!window.confirm(`Excluir o modelo “${model.name}”?`)) return
-    await shelfDatabase.transaction('rw', shelfDatabase.models, shelfDatabase.shelves, async () => {
-      await shelfDatabase.models.delete(model.id)
-      await Promise.all(
-        shelves.map((shelf) =>
-          shelf.modelIds.includes(model.id)
-            ? shelfDatabase.shelves.put({ ...shelf, modelIds: shelf.modelIds.filter((id) => id !== model.id) })
-            : Promise.resolve()
-        )
-      )
-    })
+    if (isProcessing || deletingModelRef.current) return
+    const hasDriveAccount = isGoogleConnected() || Boolean(getStoredUser())
+    const driveNotice = hasDriveAccount ? ' A cópia no Google Drive, se existir, irá para a lixeira.' : ''
+    if (!window.confirm(`Excluir o modelo “${model.name}”?${driveNotice}`)) return
+    deletingModelRef.current = true
+    setIsProcessing(true)
+    let removedFromDrive = false
+    try {
+      removedFromDrive = await runDriveLibraryOperation(async () => {
+        const trashed = hasDriveAccount && await trashModelBackup(model.id)
+        await shelfDatabase.transaction('rw', shelfDatabase.models, shelfDatabase.shelves, async () => {
+          await shelfDatabase.models.delete(model.id)
+          await shelfDatabase.shelves.toCollection().filter((shelf) => shelf.modelIds?.includes(model.id))
+            .modify((shelf) => { shelf.modelIds = shelf.modelIds.filter((id) => id !== model.id) })
+        })
+        return trashed
+      })
+    } catch (error) {
+      setMessage(`O modelo continua na biblioteca. ${error instanceof Error ? error.message : 'Não foi possível concluir a exclusão.'}`)
+      return
+    } finally {
+      deletingModelRef.current = false
+      setIsProcessing(false)
+    }
     setModels((current) => current.filter((item) => item.id !== model.id))
     setShelves((current) => current.map((shelf) => ({ ...shelf, modelIds: shelf.modelIds.filter((id) => id !== model.id) })))
     const thumbnailUrl = thumbnailUrlsRef.current[model.id]
@@ -542,7 +568,7 @@ export function App() {
         return next
       })
     }
-    setMessage(`${model.name} excluído.`)
+    setMessage(`${model.name} excluído.` + (removedFromDrive ? ' Backup removido da pasta do Google Drive.' : ''))
   }
 
   async function moveToShelf(model: ModelAsset, shelfId: string | undefined) {
@@ -1019,7 +1045,7 @@ export function App() {
                   className="ai-generator-trigger-btn"
                   onClick={() => setShowAiGeneratorModal(true)}
                   disabled={isProcessing}
-                  title="Gerar modelo 3D a partir de foto ou prompt com Inteligência Artificial (Tripo3D)"
+                  title="Gerar modelo 3D a partir de foto ou texto com a Meshy"
                 >
                   <Sparkles size={16} />
                   <span>Gerar com IA</span>
@@ -1224,6 +1250,7 @@ export function App() {
                           type="button"
                           className="compact-action-btn danger"
                           title="Excluir modelo"
+                          disabled={isProcessing}
                           onClick={() => void deleteModel(model)}
                         >
                           <Trash2 size={13} />
@@ -1326,6 +1353,7 @@ export function App() {
                             <button
                               className="thumb-icon-btn delete"
                               title="Excluir"
+                              disabled={isProcessing}
                               onClick={(e) => {
                                 e.stopPropagation()
                                 void deleteModel(model)
@@ -1422,7 +1450,6 @@ export function App() {
           settings={globalSettings}
           storageUsed={storageUsed}
           isProcessing={isProcessing}
-          shelves={shelves}
           initialTab={settingsInitialTab}
           onSave={handleSaveGlobalSettings}
           onClose={() => {

@@ -3027,6 +3027,12 @@ h1 {
   line-height: 1.5;
 }
 
+.local-folder-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .settings-section {
   display: flex;
   flex-direction: column;

@@ -23,9 +23,10 @@ import {
   X,
 } from 'lucide-react'
 import { useState, useEffect } from 'react'
-import type { GlobalSettings, GroundType, LightingPreset, Shelf, ShelfViewerSettings, SortOption } from '../../domain/types'
+import type { GlobalSettings, GroundType, LightingPreset, ShelfViewerSettings, SortOption } from '../../domain/types'
 import { DEFAULT_VIEWER_SETTINGS } from '../../storage/settingsStorage'
 import { GoogleDriveTab } from '../gdrive/GoogleDriveTab'
+import { LocalModelFolderSettings } from './LocalModelFolderSettings'
 import {
   getStoredImportPreference,
   saveStoredImportPreference,
@@ -38,7 +39,6 @@ interface GlobalSettingsModalProps {
   settings: GlobalSettings
   storageUsed: string
   isProcessing: boolean
-  shelves?: Shelf[]
   onSave: (settings: GlobalSettings) => void
   onClose: () => void
   onRegenerateThumbnails: () => Promise<void>
@@ -77,7 +77,6 @@ export function GlobalSettingsModal({
   settings,
   storageUsed,
   isProcessing,
-  shelves = [],
   onSave,
   onClose,
   onRegenerateThumbnails,
@@ -479,6 +478,8 @@ export function GlobalSettingsModal({
                 </div>
               </div>
 
+              {!isTauriEnvironment() && <LocalModelFolderSettings disabled={isProcessing} />}
+
               {/* Pasta do Sistema / Desktop Directory */}
               {isTauriEnvironment() && (
                 <div className="settings-section" style={{ marginTop: '16px' }}>
@@ -590,7 +591,6 @@ export function GlobalSettingsModal({
           {activeTab === 'gdrive' && (
             <GoogleDriveTab
               globalSettings={localSettings}
-              shelves={shelves}
               onDataRestored={onDataRestored}
             />
           )}

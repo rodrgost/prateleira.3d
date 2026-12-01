@@ -1,0 +1,113 @@
+import { shelfDatabase, type StoredModel } from './db'
+
+type ModelsDirectory = FileSystemDirectoryHandle & {
+  queryPermission(options: { mode: 'readwrite' }): Promise<PermissionState>
+  requestPermission(options: { mode: 'readwrite' }): Promise<PermissionState>
+}
+
+const directoryKey = 'models'
+const subfolderName = 'Prateleira 3D'
+const writablePermission = { mode: 'readwrite' } as const
+
+export function supportsLocalModelFolder(): boolean {
+  return typeof window !== 'undefined' && 'showDirectoryPicker' in window
+    && typeof window.showDirectoryPicker === 'function'
+}
+
+export function canUseDefaultModelFolder(): boolean {
+  const host = window.location?.hostname
+  return import.meta.env.DEV && ['localhost', '127.0.0.1', '[::1]'].includes(host)
+}
+
+export async function getLocalModelFolder(): Promise<ModelsDirectory | undefined> {
+  const entry = await shelfDatabase.localFolders.get(directoryKey)
+  return entry?.handle as ModelsDirectory | undefined
+}
+
+export async function selectLocalModelFolder(): Promise<ModelsDirectory> {
+  const pickerWindow: Window & {
+    showDirectoryPicker?(options: { id: string; mode: 'readwrite' }): Promise<ModelsDirectory>
+  } = window
+  if (!pickerWindow.showDirectoryPicker) throw new Error('Seletor de pasta indisponível.')
+  const handle = await pickerWindow.showDirectoryPicker({ id: 'prateleira-modelos', ...writablePermission })
+  await withFolderWriteLock(() => shelfDatabase.localFolders.put({ id: directoryKey, handle }))
+  return handle
+}
+
+export async function authorizeLocalModelFolder(handle: ModelsDirectory): Promise<boolean> {
+  return (await handle.requestPermission(writablePermission)) === 'granted'
+}
+
+export async function unsetLocalModelFolder(): Promise<void> {
+  await withFolderWriteLock(() => shelfDatabase.localFolders.delete(directoryKey))
+}
+
+async function writeModel(directory: FileSystemDirectoryHandle, model: StoredModel, blob: Blob): Promise<void> {
+  const file = await directory.getFileHandle(`${model.id}.${model.format}`, { create: true })
+  const stream = await file.createWritable()
+  try {
+    await stream.write(blob)
+    await stream.close()
+  } catch (error) {
+    await stream.abort().catch(() => undefined)
+    throw error
+  }
+}
+
+async function withFolderWriteLock<T>(write: () => Promise<T>): Promise<T> {
+  return navigator.locks ? await navigator.locks.request('prateleira-model-folder', write) : write()
+}
+
+export async function copyModelToLocalFolder(modelId: string, options: { useDefaultFolder?: boolean } = {}): Promise<boolean> {
+  if (!supportsLocalModelFolder() && !options.useDefaultFolder) return true
+  try {
+    return await withFolderWriteLock(async () => {
+      const handle = await getLocalModelFolder()
+      if (!handle && !options.useDefaultFolder) return true
+      const model = await shelfDatabase.models.get(modelId)
+      if (!model?.file) return true
+      if (!handle) {
+        if (!canUseDefaultModelFolder()) return true
+        const fileName = encodeURIComponent(`${model.id}.${model.format}`)
+        const response = await fetch(`/api/local-models/${fileName}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/octet-stream' },
+          body: model.file,
+        })
+        return response.status === 204
+      }
+      if (await handle.queryPermission(writablePermission) !== 'granted') return false
+      const directory = await handle.getDirectoryHandle(subfolderName, { create: true })
+      await writeModel(directory, model, model.file)
+      return true
+    })
+  } catch (error) {
+    console.warn('Falha ao copiar arquivo para a pasta local de modelos:', error)
+    return false
+  }
+}
+
+export async function syncLocalModelFolder(handle: ModelsDirectory): Promise<{ copied: number; failed: number }> {
+  return withFolderWriteLock(async () => {
+    const linked = await getLocalModelFolder()
+    if (!linked || !await linked.isSameEntry(handle)) {
+      throw new Error('A pasta configurada mudou.')
+    }
+    const directory = await handle.getDirectoryHandle(subfolderName, { create: true })
+    const ids = await shelfDatabase.models.toCollection().primaryKeys()
+    let copied = 0
+    let failed = 0
+    for (const id of ids) {
+      const model = await shelfDatabase.models.get(id)
+      if (!model?.file) continue
+      try {
+        await writeModel(directory, model, model.file)
+        copied++
+      } catch (error) {
+        console.warn('Falha ao copiar modelo para a pasta local:', error)
+        failed++
+      }
+    }
+    return { copied, failed }
+  })
+}

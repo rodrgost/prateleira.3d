@@ -15,8 +15,6 @@ import {
   getSystemModelsDirectory,
   openSystemModelsDirectory,
   saveStoredImportPreference,
-  pickCustomCentralFolder,
-  getCentralFolderPath,
 } from './importService'
 
 export interface ImportLocationModalProps {
@@ -32,22 +30,13 @@ export function ImportLocationModal({
   onConfirm,
   onCancel,
 }: ImportLocationModalProps) {
-  import { pickCustomCentralFolder, getCentralFolderPath } from './importService'
-import type { ImportLocationChoice } from './importService'
-
-const [selectedChoice, setSelectedChoice] = useState<ImportLocationChoice>('move')
-const [customPath, setCustomPath] = useState<string>(getCentralFolderPath() || '')
+  const [selectedChoice, setSelectedChoice] = useState<ImportLocationChoice>('move')
   const [rememberPreference, setRememberPreference] = useState(false)
   const [systemDir, setSystemDir] = useState<string>('Carregando caminho...')
 
   useEffect(() => {
     if (isOpen) {
       getSystemModelsDirectory().then(setSystemDir)
-    }
-    // Carrega caminho centralizado salvo, se houver
-    const stored = getCentralFolderPath()
-    if (stored) {
-      setCustomPath(stored)
     }
   }, [isOpen])
 

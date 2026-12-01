@@ -12,6 +12,7 @@ class ShelfDatabase extends Dexie {
   models!: EntityTable<StoredModel, 'id'>
   shelves!: EntityTable<Shelf, 'id'>
   sceneInstances!: EntityTable<SceneInstance, 'id'>
+  localFolders!: EntityTable<{ id: string; handle: FileSystemDirectoryHandle }, 'id'>
 
   constructor() {
     super('shelf-3d')
@@ -24,6 +25,7 @@ class ShelfDatabase extends Dexie {
       shelves: 'id, createdAt',
       sceneInstances: 'id, modelId',
     })
+    this.version(3).stores({ localFolders: 'id' })
   }
 }
 

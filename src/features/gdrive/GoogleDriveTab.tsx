@@ -12,7 +12,7 @@ import {
   Sparkles,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import type { GlobalSettings, Shelf } from '../../domain/types'
+import type { GlobalSettings } from '../../domain/types'
 import {
   authenticateGoogle,
   backupAllDataToDrive,
@@ -23,16 +23,16 @@ import {
   getStoredUser,
   restoreAllDataFromDrive,
   restoreMetadataOnlyFromDrive,
+  runDriveLibraryOperation,
 } from './googleDriveService'
 import type { GDriveSyncProgress, GDriveUser } from './types'
 
 interface GoogleDriveTabProps {
   globalSettings: GlobalSettings
-  shelves: Shelf[]
   onDataRestored?: () => Promise<void>
 }
 
-export function GoogleDriveTab({ globalSettings, shelves, onDataRestored }: GoogleDriveTabProps) {
+export function GoogleDriveTab({ globalSettings, onDataRestored }: GoogleDriveTabProps) {
   const clientId = getStoredClientId()
   const [user, setUser] = useState<GDriveUser | null>(() => getStoredUser())
   const [lastBackup, setLastBackup] = useState<string | null>(() => getStoredLastBackup())
@@ -91,13 +91,12 @@ export function GoogleDriveTab({ globalSettings, shelves, onDataRestored }: Goog
     setProgress({ phase: 'auth', current: 0, total: 100, detail: 'Iniciando backup...' })
 
     try {
-      const result = await backupAllDataToDrive({
+      const result = await runDriveLibraryOperation(() => backupAllDataToDrive({
         globalSettings,
-        shelves,
         clientIdOverride: clientId,
         forceAll: forceFullBackup,
         onProgress: (p) => setProgress(p),
-      })
+      }))
       setLastBackup(result.timestamp)
       setFolderId(getStoredFolderId())
       setUser(getStoredUser())
@@ -138,15 +137,16 @@ export function GoogleDriveTab({ globalSettings, shelves, onDataRestored }: Goog
     setProgress({ phase: 'auth', current: 0, total: 100, detail: 'Conectando ao Google Drive...' })
 
     try {
-      const result = await restoreMetadataOnlyFromDrive({
-        clientIdOverride: clientId,
-        onProgress: (p) => setProgress(p),
+      const result = await runDriveLibraryOperation(async () => {
+        const restored = await restoreMetadataOnlyFromDrive({
+          clientIdOverride: clientId,
+          onProgress: (p) => setProgress(p),
+        })
+        await onDataRestored?.()
+        return restored
       })
       setUser(getStoredUser())
       setFolderId(getStoredFolderId())
-      if (onDataRestored) {
-        await onDataRestored()
-      }
       setStatusMessage({
         type: 'success',
         text: `Sincronização leve concluída! ${result.restoredModelsCount} modelos e ${result.restoredShelvesCount} prateleiras atualizados. Os arquivos 3D serão baixados sob demanda ao abrir.`,
@@ -177,18 +177,20 @@ export function GoogleDriveTab({ globalSettings, shelves, onDataRestored }: Goog
     setProgress({ phase: 'auth', current: 0, total: 100, detail: 'Conectando ao Google Drive...' })
 
     try {
-      const result = await restoreAllDataFromDrive({
-        clientIdOverride: clientId,
-        onProgress: (p) => setProgress(p),
+      const result = await runDriveLibraryOperation(async () => {
+        const restored = await restoreAllDataFromDrive({
+          clientIdOverride: clientId,
+          onProgress: (p) => setProgress(p),
+        })
+        await onDataRestored?.()
+        return restored
       })
       setUser(getStoredUser())
       setFolderId(getStoredFolderId())
-      if (onDataRestored) {
-        await onDataRestored()
-      }
+      const copyWarning = result.localCopyFailures > 0 ? ' Algumas cópias ficaram pendentes. Confira a pasta local em Armazenamento.' : ''
       setStatusMessage({
         type: 'success',
-        text: `Restauração completa concluída! ${result.restoredModelsCount} modelos e ${result.restoredShelvesCount} prateleiras restaurados totalmente off-line.`,
+        text: `Restauração completa concluída! ${result.restoredModelsCount} modelos e ${result.restoredShelvesCount} prateleiras restaurados.${copyWarning}`,
       })
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Erro ao restaurar do Google Drive.'

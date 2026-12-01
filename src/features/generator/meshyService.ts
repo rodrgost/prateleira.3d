@@ -1,8 +1,3 @@
-// Meshy.ai integration utilities
-// Provides the same interface used by the previous Tripo3D service, but now targets
-// the public Meshy.ai REST API (https://api.meshy.ai).
-// The implementation follows the official Meshy documentation (see web search summary).
-
 /** Storage key for the Meshy API token */
 const MESHY_API_KEY_STORAGE = 'prateleira_meshy_api_key'
 /** Base URL for Meshy.ai */
@@ -49,17 +44,12 @@ export async function uploadMeshyImage(file: File): Promise<string> {
 export async function createTextToMeshyTask(
   prompt: string,
   apiKey: string,
-  modelVersion = 'v3.1-20260211', // kept for compatibility – not used by Meshy
-  options: { texture?: boolean; pbr?: boolean } = {}
 ): Promise<string> {
   const body = {
     mode: 'preview', // first step – generates geometry only
     prompt,
     ai_model: 'meshy-7.1',
     target_formats: ['glb'],
-    // optional flags – Meshy accepts them but they are ignored in preview mode
-    texture: options.texture ?? true,
-    pbr: options.pbr ?? true,
   }
   const response = await fetch(`${MESHY_BASE}/openapi/v2/text-to-3d`, {
     method: 'POST',
@@ -84,14 +74,13 @@ export async function createTextToMeshyTask(
 export async function createImageToMeshyTask(
   imageUrl: string,
   apiKey: string,
-  options: { texture?: boolean; pbr?: boolean } = {}
 ): Promise<string> {
   const body = {
     image_url: imageUrl,
     ai_model: 'meshy-7.1',
     target_formats: ['glb'],
-    texture: options.texture ?? true,
-    pbr: options.pbr ?? true,
+    should_texture: true,
+    enable_pbr: true,
   }
   const response = await fetch(`${MESHY_BASE}/openapi/v1/image-to-3d`, {
     method: 'POST',
@@ -117,6 +106,7 @@ export async function createImageToMeshyTask(
  *  Polling helper – repeatedly query the task status until it succeeds
  * ------------------------------------------------------------------ */
 export async function pollMeshyTask(
+  mode: 'image' | 'text',
   taskId: string,
   apiKey: string,
   onProgress?: (progress: number, statusText: string) => void,
@@ -125,43 +115,44 @@ export async function pollMeshyTask(
   const maxAttempts = 180 // ~6 minutes (2 s interval)
   let attempts = 0
   const delay = (ms: number) => new Promise((res) => setTimeout(res, ms))
+  const taskPath = mode === 'image' ? '/openapi/v1/image-to-3d' : '/openapi/v2/text-to-3d'
 
   while (attempts < maxAttempts) {
     if (abortSignal?.aborted) {
       throw new Error('Geração cancelada pelo usuário.')
     }
 
-    const response = await fetch(`${MESHY_BASE}/openapi/v2/tasks/${taskId}`, {
+    const response = await fetch(`${MESHY_BASE}${taskPath}/${encodeURIComponent(taskId)}`, {
       headers: { Authorization: `Bearer ${apiKey.trim()}` },
       signal: abortSignal,
     })
     if (!response.ok) {
       throw new Error(`Erro ao checar status da tarefa Meshy (${response.status})`)
     }
-    const json = await response.json()
-    const task = json?.result || json?.data || {}
-    const status: string = task.status || task.state || 'unknown'
+    const task = await response.json()
+    const status: string = task.status
     const progress: number = typeof task.progress === 'number' ? task.progress : 0
     const statusDesc =
-      status === 'queued'
+      status === 'PENDING'
         ? 'Na fila de processamento...'
-        : status === 'running'
+        : status === 'IN_PROGRESS'
         ? 'Processando modelo 3D...'
         : status
 
-    if (onProgress) onProgress(Math.max(0, Math.min(100, progress)), statusDesc
+    onProgress?.(Math.max(0, Math.min(100, progress)), statusDesc)
 
-    if (status === 'succeeded' || status === 'completed') {
-      const modelUrl = task.model_url || task.modelUrl || task.output?.model_url
+    if (status === 'SUCCEEDED') {
+      const modelUrl = task.model_urls?.glb
       if (!modelUrl) {
         throw new Error('Meshy retornou sucesso, mas sem URL do modelo.')
       }
-      const thumb = task.thumbnail_url || task.thumbnailUrl
-      return { modelUrl, thumbnailUrl: thumb }
+      return { modelUrl, thumbnailUrl: task.thumbnail_url }
     }
-    if (status === 'failed' || status === 'error') {
-      const msg = task.error_message || task.message || 'Falha na geração Meshy.'
-      throw new Error(msg)
+    if (status === 'CANCELED') {
+      throw new Error('Geração cancelada na Meshy.')
+    }
+    if (status === 'FAILED') {
+      throw new Error(task.task_error?.message || 'Falha na geração Meshy.')
     }
 
     attempts++
@@ -179,19 +170,6 @@ export async function downloadMeshyModel(url: string, fileName: string): Promise
     throw new Error(`Falha ao baixar modelo Meshy (${response.status})`)
   }
   const blob = await response.blob()
-  const ext = url.split('.').pop()?.toLowerCase() === 'glb' ? 'glb' : 'glb'
-  return new File([blob], `${fileName}.${ext}`, { type: blob.type })
+  return new File([blob], `${fileName}.glb`, { type: blob.type })
 }
-
-/** ------------------------------------------------------------------
- *  Exported helpers that keep the original Tripo naming for minimal UI change
- * ------------------------------------------------------------------ */
-export const getStoredTripoApiKey = getStoredMeshyApiKey // alias for backward compatibility
-export const saveStoredTripoApiKey = saveStoredMeshyApiKey
-export const uploadTripoImage = uploadMeshyImage
-export const createTextToModelTask = createTextToMeshyTask
-export const createImageToModelTask = createImageToMeshyTask
-export const pollTripoTask = pollMeshyTask
-export const downloadModelAsFile = downloadMeshyModel
-export type TripoTaskResult = MeshyTaskResult
 

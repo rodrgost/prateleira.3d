@@ -1,5 +1,6 @@
-import type { GlobalSettings, ModelAsset, Shelf } from '../../domain/types'
+import type { GlobalSettings, ModelAsset } from '../../domain/types'
 import { shelfDatabase } from '../../storage/db'
+import { copyModelToLocalFolder } from '../../storage/localModelFolder'
 import type { GDriveBackupConfig, GDriveFileMeta, GDriveSyncProgress, GDriveUser } from './types'
 
 const STORAGE_CLIENT_ID_KEY = 'prateleira_gdrive_client_id'
@@ -165,6 +166,15 @@ export function setStoredFolderId(folderId: string | null): void {
  */
 export function isGoogleConnected(): boolean {
   return Boolean(getStoredAccessToken())
+}
+
+let driveOperations: Promise<unknown> = Promise.resolve()
+
+export async function runDriveLibraryOperation<T>(operation: () => Promise<T>): Promise<T> {
+  if (navigator.locks) return await navigator.locks.request('prateleira-drive-library', operation)
+  const result = driveOperations.then(operation)
+  driveOperations = result.catch(() => undefined)
+  return result
 }
 
 export function disconnectGoogle(): void {
@@ -499,13 +509,66 @@ export async function downloadFileJson<T = unknown>(fileId: string, token?: stri
   return await res.json()
 }
 
+export async function trashModelBackup(modelId: string): Promise<boolean> {
+  const token = getStoredAccessToken()
+  if (!token) throw new Error('Reconecte o Google Drive nas configurações e tente excluir novamente.')
+
+  const root = await findFolder('Prateleira 3D', undefined, token)
+  if (!root) return false
+
+  const [modelsFolder, rootFiles] = await Promise.all([
+    findFolder('models', root.id, token),
+    listFilesInFolder(root.id, token),
+  ])
+  const configFile = rootFiles.find((file) => file.name === 'config.json')
+  const remoteFiles = modelsFolder ? await listFilesInFolder(modelsFolder.id, token) : []
+  const modelFileNames = new Set([`${modelId}.glb`, `${modelId}.gltf`, `${modelId}.thumb.png`])
+  let changed = false
+
+  if (configFile) {
+    const config = await downloadFileJson<GDriveBackupConfig>(configFile.id, token)
+    if (!Array.isArray(config?.models) || !Array.isArray(config.shelves)) {
+      throw new Error('O catálogo do Google Drive está inválido.')
+    }
+    const models = config.models.filter((model) => model.id !== modelId)
+    const shelves = config.shelves.map((shelf) => shelf.modelIds?.includes(modelId)
+      ? { ...shelf, modelIds: shelf.modelIds.filter((id) => id !== modelId) }
+      : shelf)
+    if (models.length !== config.models.length || shelves.some((shelf, i) => shelf !== config.shelves[i])) {
+      await uploadOrUpdateFile({
+        name: 'config.json',
+        mimeType: 'application/json',
+        content: JSON.stringify({ ...config, models, shelves }, null, 2),
+        existingFileId: configFile.id,
+        token,
+      })
+      changed = true
+    }
+  }
+
+  for (const file of remoteFiles) {
+    if (!modelFileNames.has(file.name)) continue
+    const response = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(file.id)}?fields=id,trashed`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ trashed: true }),
+    })
+    if (!response.ok) {
+      const details = await response.text()
+      if (response.status === 401) throw handleDriveApiError(response, details, 'Falha ao excluir arquivo do Drive')
+      throw new Error(`Falha ao excluir arquivo do Google Drive (${response.status}).`)
+    }
+    changed = true
+  }
+  return changed
+}
+
 /**
  * Performs backup of settings, shelves, and 3D models to Google Drive.
  * Uses smart incremental upload: skips models and thumbnails that already exist in Drive with identical size.
  */
 export async function backupAllDataToDrive(options: {
   globalSettings: GlobalSettings
-  shelves: Shelf[]
   onProgress?: (progress: GDriveSyncProgress) => void
   clientIdOverride?: string
   forceAll?: boolean
@@ -516,7 +579,7 @@ export async function backupAllDataToDrive(options: {
   totalCount: number
   timestamp: string
 }> {
-  const { globalSettings, shelves, onProgress, clientIdOverride, forceAll = false } = options
+  const { globalSettings, onProgress, clientIdOverride, forceAll = false } = options
 
   onProgress?.({
     phase: 'auth',
@@ -544,7 +607,10 @@ export async function backupAllDataToDrive(options: {
     detail: 'Salvando configurações e estrutura de prateleiras...',
   })
 
-  const storedModels = await shelfDatabase.models.toArray()
+  const [storedModels, shelves] = await Promise.all([
+    shelfDatabase.models.toArray(),
+    shelfDatabase.shelves.toArray(),
+  ])
   const modelsMetadata: ModelAsset[] = storedModels.map((m) => ({
     id: m.id,
     name: m.name,
@@ -702,6 +768,7 @@ export async function restoreAllDataFromDrive(options: {
   config: GDriveBackupConfig
   restoredModelsCount: number
   restoredShelvesCount: number
+  localCopyFailures: number
 }> {
   const { onProgress, clientIdOverride } = options
 
@@ -751,6 +818,7 @@ export async function restoreAllDataFromDrive(options: {
   // 3. Download each model and store in Dexie
   const totalModels = backupConfig.models.length
   let restoredModelsCount = 0
+  let localCopyFailures = 0
 
   for (let i = 0; i < backupConfig.models.length; i++) {
     const meta = backupConfig.models[i]
@@ -800,6 +868,7 @@ export async function restoreAllDataFromDrive(options: {
         file: modelBlob,
         thumbnail: thumbBlob,
       })
+      if (!await copyModelToLocalFolder(meta.id, { useDefaultFolder: !localFileMatches })) localCopyFailures++
       restoredModelsCount++
     }
   }
@@ -820,6 +889,7 @@ export async function restoreAllDataFromDrive(options: {
     config: backupConfig,
     restoredModelsCount,
     restoredShelvesCount: backupConfig.shelves?.length || 0,
+    localCopyFailures,
   }
 }
 
@@ -962,12 +1032,12 @@ export async function ensureModelFileDownloaded(modelId: string, token?: string)
     const downloadedBlob = await downloadFileBlob(stored.driveFileId, activeToken)
 
     // Save downloaded blob locally and remove inCloud flag
-    await shelfDatabase.models.put({
-      ...stored,
+    const updated = await shelfDatabase.models.update(modelId, {
       file: downloadedBlob,
       inCloud: false,
     })
-
+    if (!updated) return null
+    await copyModelToLocalFolder(modelId, { useDefaultFolder: true })
     return downloadedBlob
   }
 

@@ -1,6 +1,6 @@
 import { isTauriEnvironment } from '../desktop-pet/desktopPetService'
 
-export type ImportLocationChoice = 'move' | 'keep' | 'custom'
+export type ImportLocationChoice = 'move' | 'keep'
 
 export interface SelectedImportItem {
   file?: File
@@ -11,13 +11,13 @@ export interface SelectedImportItem {
 
 const PREFERENCE_KEY = 'prateleira_import_move_preference'
 
-export function getStoredImportPreference(): 'ask' | 'move' | 'keep' {
+export function getStoredImportPreference(): ImportLocationChoice | 'ask' {
   const val = localStorage.getItem(PREFERENCE_KEY)
   if (val === 'move' || val === 'keep') return val
   return 'ask'
 }
 
-export function saveStoredImportPreference(pref: 'ask' | 'move' | 'keep'): void {
+export function saveStoredImportPreference(pref: ImportLocationChoice | 'ask'): void {
   localStorage.setItem(PREFERENCE_KEY, pref)
 }
 
@@ -73,17 +73,6 @@ export async function pickCustomCentralFolder(): Promise<string | null> {
     }
   }
   return null
-}
-
-  if (isTauriEnvironment()) {
-    try {
-      const { invoke } = await import('@tauri-apps/api/core')
-      return await invoke<string>('get_system_models_dir')
-    } catch (err) {
-      console.warn('Erro ao obter pasta do sistema via Tauri:', err)
-    }
-  }
-  return 'Pasta Local do Aplicativo'
 }
 
 /**
