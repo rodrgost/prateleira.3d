@@ -29,11 +29,12 @@ import {
 import type { GDriveSyncProgress, GDriveUser } from './types'
 
 interface GoogleDriveTabProps {
+  onActivityChange: (message: string) => void
   globalSettings: GlobalSettings
   onDataRestored?: () => Promise<void>
 }
 
-export function GoogleDriveTab({ globalSettings, onDataRestored }: GoogleDriveTabProps) {
+export function GoogleDriveTab({ globalSettings, onDataRestored, onActivityChange }: GoogleDriveTabProps) {
   const clientId = getStoredClientId()
   const connected = isGoogleConnected()
   const [user, setUser] = useState<GDriveUser | null>(() => getStoredUser())
@@ -46,12 +47,17 @@ export function GoogleDriveTab({ globalSettings, onDataRestored }: GoogleDriveTa
   const [statusMessage, setStatusMessage] = useState<{ type: 'success' | 'error' | 'info'; text: string } | null>(null)
 
   useEffect(() => {
+    onActivityChange(isProcessing ? progress?.detail || 'Conectando ao Google Drive...' : statusMessage?.text || '')
+  }, [isProcessing, progress, statusMessage, onActivityChange])
+
+  useEffect(() => {
     setUser(getStoredUser())
     setLastBackup(getStoredLastBackup())
     setFolderId(getStoredFolderId())
   }, [])
 
   const handleConnect = async (forceConsent: boolean = false) => {
+    if (isProcessing) return
     if (!clientId.trim()) {
       setStatusMessage({
         type: 'error',
@@ -81,6 +87,7 @@ export function GoogleDriveTab({ globalSettings, onDataRestored }: GoogleDriveTa
   }
 
   const handleBackup = async () => {
+    if (isProcessing) return
     if (!clientId.trim()) {
       setStatusMessage({
         type: 'error',
@@ -126,6 +133,7 @@ export function GoogleDriveTab({ globalSettings, onDataRestored }: GoogleDriveTa
   }
 
   const handleLightRestore = async () => {
+    if (isProcessing) return
     if (!clientId.trim()) {
       setStatusMessage({
         type: 'error',
@@ -163,6 +171,7 @@ export function GoogleDriveTab({ globalSettings, onDataRestored }: GoogleDriveTa
   }
 
   const handleRestore = async () => {
+    if (isProcessing) return
     if (!clientId.trim()) {
       setStatusMessage({
         type: 'error',
@@ -212,6 +221,7 @@ export function GoogleDriveTab({ globalSettings, onDataRestored }: GoogleDriveTa
       <p className="settings-tab-desc">
         Sincronize seus modelos 3D (.glb/.gltf), capas e preferências diretamente em uma pasta dedicada <strong>Prateleira 3D</strong> no seu Google Drive.
       </p>
+      {isProcessing && <p className="settings-tab-desc">Você pode trocar de aba ou fechar esta janela. A operação continua e o andamento fica disponível pelo indicador na tela.</p>}
 
       {/* Missing Env Variable Alert */}
       {!clientId && (

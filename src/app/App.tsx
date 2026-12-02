@@ -69,6 +69,8 @@ export function App() {
   const [showGlobalSettingsModal, setShowGlobalSettingsModal] = useState(false)
   const [settingsInitialTab, setSettingsInitialTab] = useState<'viewer' | 'appearance' | 'storage' | 'gdrive' | 'ai'>('viewer')
   const [showAiGeneratorModal, setShowAiGeneratorModal] = useState(false)
+  const [generationActivity, setGenerationActivity] = useState('')
+  const [driveActivity, setDriveActivity] = useState('')
   const [showImportLocationModal, setShowImportLocationModal] = useState(false)
   const [pendingImportItems, setPendingImportItems] = useState<SelectedImportItem[]>([])
 
@@ -1455,8 +1457,10 @@ export function App() {
       )}
 
       {/* Global Settings Modal */}
-      {showGlobalSettingsModal && (
+      {/* Keep operation owners mounted when their dialogs are hidden. */}
         <GlobalSettingsModal
+          visible={showGlobalSettingsModal}
+          onDriveActivityChange={setDriveActivity}
           settings={globalSettings}
           storageUsed={storageUsed}
           isProcessing={isProcessing}
@@ -1471,11 +1475,11 @@ export function App() {
           onClearAllData={handleClearAllData}
           onDataRestored={reloadAllData}
         />
-      )}
 
       {/* AI 3D Generator Modal */}
-      {showAiGeneratorModal && (
         <AiModelGeneratorModal
+          visible={showAiGeneratorModal}
+          onActivityChange={setGenerationActivity}
           onOpenSettings={() => {
             setShowAiGeneratorModal(false)
             setSettingsInitialTab('ai')
@@ -1486,7 +1490,20 @@ export function App() {
           activeShelfId={activeShelfId}
           onModelGeneratedAndImport={handleModelGeneratedAndImport}
         />
-      )}
+
+      <div className="background-activities" aria-label="Atividades em segundo plano" aria-live="polite">
+        {driveActivity && !showGlobalSettingsModal && (
+          <button type="button" className="background-activity" onClick={() => {
+            setSettingsInitialTab('gdrive')
+            setShowGlobalSettingsModal(true)
+          }}><Cloud size={18} /><span>Google Drive: {driveActivity}</span><span>Ver andamento</span></button>
+        )}
+        {generationActivity && !showAiGeneratorModal && (
+          <button type="button" className="background-activity" onClick={() => setShowAiGeneratorModal(true)}>
+            <Sparkles size={18} /><span>Geração 3D: {generationActivity}</span><span>Ver andamento</span>
+          </button>
+        )}
+      </div>
 
       {/* 3D Model Single Inspection Modal */}
       {selectedModel && selectedModelUrl && (

@@ -7,6 +7,8 @@ import { authenticateProvider, createAiTask, downloadAiModel, getAiImageError, A
 import type { Hi3DTaskResult } from './hi3dService'
 
 interface AiModelGeneratorModalProps {
+  visible: boolean
+  onActivityChange: (message: string) => void
   onClose: () => void
   onOpenSettings: () => void
   shelves: Shelf[]
@@ -14,7 +16,7 @@ interface AiModelGeneratorModalProps {
   onModelGeneratedAndImport: (file: File, shelfId: string, modelName: string) => Promise<void>
 }
 
-export function AiModelGeneratorModal({ onClose, onOpenSettings, shelves, activeShelfId, onModelGeneratedAndImport }: AiModelGeneratorModalProps) {
+export function AiModelGeneratorModal({ visible, onActivityChange, onClose, onOpenSettings, shelves, activeShelfId, onModelGeneratedAndImport }: AiModelGeneratorModalProps) {
   const [provider, setProvider] = useState<AiProvider>(() => (Object.keys(AI_PROVIDERS) as AiProvider[]).find(p => getAiCredentials(p)) ?? 'hi3d')
   const credentials = getAiCredentials(provider)
   const providerName = AI_PROVIDERS[provider]
@@ -43,6 +45,16 @@ export function AiModelGeneratorModal({ onClose, onOpenSettings, shelves, active
   }, [selectedImage])
 
   useEffect(() => () => abortControllerRef.current?.abort(), [])
+
+  useEffect(() => {
+    onActivityChange(errorMessage || (taskResult ? 'Modelo GLB salvo na biblioteca.' : statusMessage))
+  }, [errorMessage, taskResult, statusMessage, onActivityChange])
+
+  useEffect(() => {
+    if (visible && !selectedImage && !taskId) {
+      setSelectedShelfId(activeShelfId === 'all' ? shelves[0]?.id ?? '' : activeShelfId)
+    }
+  }, [visible, selectedImage, taskId, activeShelfId, shelves])
 
   function selectImage(file?: File) {
     if (!file || imageLocked) return
@@ -110,8 +122,10 @@ export function AiModelGeneratorModal({ onClose, onOpenSettings, shelves, active
     setErrorMessage('')
   }
 
+  if (!visible) return null
+
   return (
-    <div className="modal-backdrop" onClick={!isGenerating ? onClose : undefined}>
+    <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-dialog ai-generator-dialog" role="dialog" aria-modal="true" aria-labelledby="ai-title" onClick={(event) => event.stopPropagation()}>
         <div className="modal-header ai-modal-header">
           <div className="ai-badge-title">
@@ -121,7 +135,7 @@ export function AiModelGeneratorModal({ onClose, onOpenSettings, shelves, active
               <p className="ai-subtitle">Use uma foto para gerar um modelo GLB com textura.</p>
             </div>
           </div>
-          <button type="button" className="modal-close-btn" onClick={onClose} disabled={isGenerating} aria-label="Fechar">
+          <button type="button" className="modal-close-btn" onClick={onClose} aria-label="Fechar">
             <X size={18} />
           </button>
         </div>
@@ -211,6 +225,7 @@ export function AiModelGeneratorModal({ onClose, onOpenSettings, shelves, active
                 {isGenerating && <Loader2 size={18} className="spin-icon text-accent" />}
                 <span className="ai-status-label">{statusMessage}</span>
               </div>
+              {isGenerating && <p className="ai-helper-text">Você pode fechar esta janela e acompanhar a geração pelo indicador na tela.</p>}
             </div>
           )}
           {taskResult && (
