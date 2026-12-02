@@ -1,31 +1,23 @@
-import { AlertCircle, CheckCircle2, ExternalLink, Key, Loader2, RefreshCw, Sparkles, Upload, X } from 'lucide-react'
+import { AlertCircle, CheckCircle2, Loader2, RefreshCw, Sparkles, Upload, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { Shelf } from '../../domain/types'
 import { rotateGlbModel } from '../../domain/modelTransform'
-import {
-  createHi3DTask,
-  downloadHi3DModel,
-  forgetHi3DCredentials,
-  getHi3DAccessToken,
-  getHi3DImageError,
-  getStoredHi3DCredentials,
-  Hi3DTaskFailedError,
-  pollHi3DTask,
-  saveHi3DCredentials,
-  type Hi3DTaskResult,
-} from './hi3dService'
+import { AI_PROVIDERS, getAiCredentials, type AiProvider } from './aiCredentials'
+import { authenticateProvider, createAiTask, downloadAiModel, getAiImageError, AiTaskFailedError, pollAiTask } from './aiGenerationService'
+import type { Hi3DTaskResult } from './hi3dService'
 
 interface AiModelGeneratorModalProps {
   onClose: () => void
+  onOpenSettings: () => void
   shelves: Shelf[]
   activeShelfId: string
   onModelGeneratedAndImport: (file: File, shelfId: string, modelName: string) => Promise<void>
 }
 
-export function AiModelGeneratorModal({ onClose, shelves, activeShelfId, onModelGeneratedAndImport }: AiModelGeneratorModalProps) {
-  const [storedCredentials, setStoredCredentials] = useState(getStoredHi3DCredentials)
-  const [accessKey, setAccessKey] = useState(storedCredentials?.accessKey ?? '')
-  const [secretKey, setSecretKey] = useState(storedCredentials?.secretKey ?? '')
+export function AiModelGeneratorModal({ onClose, onOpenSettings, shelves, activeShelfId, onModelGeneratedAndImport }: AiModelGeneratorModalProps) {
+  const [provider, setProvider] = useState<AiProvider>(() => (Object.keys(AI_PROVIDERS) as AiProvider[]).find(p => getAiCredentials(p)) ?? 'hi3d')
+  const credentials = getAiCredentials(provider)
+  const providerName = AI_PROVIDERS[provider]
   const [selectedImage, setSelectedImage] = useState<File | null>(null)
   const [imagePreviewUrl, setImagePreviewUrl] = useState('')
   const [modelName, setModelName] = useState('')
@@ -39,7 +31,6 @@ export function AiModelGeneratorModal({ onClose, shelves, activeShelfId, onModel
   const fileInputRef = useRef<HTMLInputElement>(null)
   const abortControllerRef = useRef<AbortController | null>(null)
   const imageLocked = isGenerating || Boolean(taskId)
-  const keysAreSaved = storedCredentials?.accessKey === accessKey.trim() && storedCredentials?.secretKey === secretKey.trim()
 
   useEffect(() => {
     if (!selectedImage) {
@@ -53,30 +44,9 @@ export function AiModelGeneratorModal({ onClose, shelves, activeShelfId, onModel
 
   useEffect(() => () => abortControllerRef.current?.abort(), [])
 
-  function saveCredentials() {
-    try {
-      setStoredCredentials(saveHi3DCredentials(accessKey, secretKey))
-      setErrorMessage('')
-    } catch {
-      setErrorMessage('Não foi possível salvar as credenciais neste navegador.')
-    }
-  }
-
-  function forgetCredentials() {
-    try {
-      forgetHi3DCredentials()
-      setStoredCredentials(null)
-      setAccessKey('')
-      setSecretKey('')
-      setErrorMessage('')
-    } catch {
-      setErrorMessage('Não foi possível remover as credenciais deste navegador.')
-    }
-  }
-
   function selectImage(file?: File) {
     if (!file || imageLocked) return
-    const imageError = getHi3DImageError(file)
+    const imageError = getAiImageError(file, provider)
     if (imageError) {
       setErrorMessage(imageError)
       return
@@ -87,27 +57,27 @@ export function AiModelGeneratorModal({ onClose, shelves, activeShelfId, onModel
   }
 
   async function handleStartGeneration() {
-    if (abortControllerRef.current || !accessKey.trim() || !secretKey.trim() || !selectedImage) return
+    if (abortControllerRef.current || !credentials || !selectedImage) return
     const controller = new AbortController()
     abortControllerRef.current = controller
     const { signal } = controller
     setIsGenerating(true)
-    setStatusMessage('Autenticando com a Hi3D...')
+    setStatusMessage(`Conectando à ${providerName}...`)
     setErrorMessage('')
     try {
-      const token = await getHi3DAccessToken(accessKey, secretKey, signal)
+      const token = await authenticateProvider(provider, credentials, signal)
       let currentTask = taskId
       if (!currentTask) {
-        setStatusMessage('Enviando imagem para a Hi3D...')
-        currentTask = await createHi3DTask(selectedImage, token, signal)
+        setStatusMessage(`Enviando imagem para a ${providerName}...`)
+        currentTask = await createAiTask(provider, selectedImage, token, signal)
         setTaskId(currentTask)
       }
 
-      setStatusMessage('Consultando a tarefa na Hi3D...')
-      const result = await pollHi3DTask(currentTask, token, setStatusMessage, signal)
-      const name = modelName.trim() || 'Modelo Hi3D'
+      setStatusMessage(`Consultando a tarefa na ${providerName}...`)
+      const result = await pollAiTask(provider, currentTask, token, setStatusMessage, signal)
+      const name = modelName.trim() || `Modelo ${providerName}`
       setStatusMessage('Baixando o modelo GLB...')
-      let file = await downloadHi3DModel(result.modelUrl, name, signal)
+      let file = await downloadAiModel(provider, result.modelUrl, name, signal)
       if (rotationDegrees !== 0) {
         setStatusMessage('Girando o modelo...')
         file = await rotateGlbModel(file, rotationDegrees * Math.PI / 180, name)
@@ -119,9 +89,9 @@ export function AiModelGeneratorModal({ onClose, shelves, activeShelfId, onModel
       setTaskResult(result)
     } catch (error) {
       if (signal.aborted) {
-        setStatusMessage('Espera interrompida. Se o envio foi concluído, a Hi3D pode continuar gerando.')
+        setStatusMessage(`Espera interrompida. Se o envio foi concluído, a ${providerName} pode continuar gerando.`)
       } else {
-        if (error instanceof Hi3DTaskFailedError) setTaskId(null)
+        if (error instanceof AiTaskFailedError) setTaskId(null)
         setErrorMessage(error instanceof Error ? error.message : 'Falha ao gerar o modelo.')
         setStatusMessage('')
       }
@@ -142,12 +112,12 @@ export function AiModelGeneratorModal({ onClose, shelves, activeShelfId, onModel
 
   return (
     <div className="modal-backdrop" onClick={!isGenerating ? onClose : undefined}>
-      <div className="modal-dialog ai-generator-dialog" role="dialog" aria-modal="true" aria-labelledby="hi3d-title" onClick={(event) => event.stopPropagation()}>
+      <div className="modal-dialog ai-generator-dialog" role="dialog" aria-modal="true" aria-labelledby="ai-title" onClick={(event) => event.stopPropagation()}>
         <div className="modal-header ai-modal-header">
           <div className="ai-badge-title">
             <div className="ai-icon-bubble"><Sparkles size={20} /></div>
             <div>
-              <h3 id="hi3d-title">Gerador 3D com a Hi3D</h3>
+              <h3 id="ai-title">Gerador 3D com IA</h3>
               <p className="ai-subtitle">Use uma foto para gerar um modelo GLB com textura.</p>
             </div>
           </div>
@@ -158,36 +128,19 @@ export function AiModelGeneratorModal({ onClose, shelves, activeShelfId, onModel
 
         <div className="modal-body ai-generator-body">
           <div className="ai-config-box">
-            <div className="ai-config-header">
-              <span className="ai-field-label"><Key size={14} /> Credenciais da Hi3D</span>
-              <a href="https://platform.hi3d.ai/console/resource/index" target="_blank" rel="noreferrer" className="ai-api-link">
-                Abrir console <ExternalLink size={12} />
-              </a>
-            </div>
-            <div className="ai-options-grid">
-              <div className="ai-option-field">
-                <label htmlFor="hi3d-access" className="ai-field-label">Access Key</label>
-                <input id="hi3d-access" className="ai-input" value={accessKey} onChange={(event) => setAccessKey(event.target.value)} autoComplete="off" disabled={isGenerating} />
-              </div>
-              <div className="ai-option-field">
-                <label htmlFor="hi3d-secret" className="ai-field-label">Secret Key</label>
-                <input id="hi3d-secret" type="password" className="ai-input" value={secretKey} onChange={(event) => setSecretKey(event.target.value)} autoComplete="off" disabled={isGenerating} />
-              </div>
-            </div>
-            <div className="ai-credential-actions">
-              <button type="button" className="action-outline-btn" onClick={saveCredentials} disabled={isGenerating || keysAreSaved || !accessKey.trim() || !secretKey.trim()}>
-                Salvar neste navegador
-              </button>
-              {storedCredentials && (
-                <button type="button" className="action-outline-btn" onClick={forgetCredentials} disabled={isGenerating}>
-                  Esquecer credenciais
-                </button>
-              )}
-            </div>
-            <p className="ai-helper-text" role="status">
-              {keysAreSaved ? 'Credenciais salvas neste navegador.' : 'Você pode salvar as chaves para preencher o formulário da próxima vez.'}
-            </p>
-            <p className="ai-helper-text">Cada nova geração usa créditos da sua conta Hi3D.</p>
+            <label htmlFor="ai-provider" className="ai-field-label">Serviço de geração</label>
+            <select id="ai-provider" className="ai-select" value={provider} disabled={imageLocked} onChange={event => {
+              setProvider(event.target.value as AiProvider)
+              setSelectedImage(null)
+              setTaskResult(null)
+              setStatusMessage('')
+              setErrorMessage('')
+            }}>
+              {(Object.keys(AI_PROVIDERS) as AiProvider[]).map(p => <option key={p} value={p}>{AI_PROVIDERS[p]}{getAiCredentials(p) ? '' : ' — configurar credenciais'}</option>)}
+            </select>
+            <p className="ai-helper-text">{credentials ? `Credenciais da ${providerName} configuradas.` : `Cadastre as credenciais da ${providerName} nas configurações para gerar.`}</p>
+            <button type="button" className="action-outline-btn" onClick={onOpenSettings} disabled={imageLocked}>Configurar credenciais</button>
+            <p className="ai-helper-text">Cada nova geração usa créditos da sua conta {providerName}.</p>
           </div>
 
           <div className="ai-upload-section">
@@ -196,7 +149,7 @@ export function AiModelGeneratorModal({ onClose, shelves, activeShelfId, onModel
               ref={fileInputRef}
               type="file"
               hidden
-              accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"
+              accept={provider === 'tripo' ? 'image/png,image/jpeg,.png,.jpg,.jpeg' : 'image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp'}
               onChange={(event) => {
                 selectImage(event.target.files?.[0])
                 event.target.value = ''
@@ -223,7 +176,7 @@ export function AiModelGeneratorModal({ onClose, shelves, activeShelfId, onModel
                 <span className="ai-dropzone-prompt">
                   <span className="ai-upload-icon-circle"><Upload size={24} /></span>
                   <span className="ai-drop-title">Arraste uma imagem ou clique para selecionar</span>
-                  <span className="ai-drop-hint">PNG, JPG ou WebP de até 20 MB</span>
+                  <span className="ai-drop-hint">{provider === 'tripo' ? 'PNG ou JPG de até 20 MB' : 'PNG, JPG ou WebP de até 20 MB'}</span>
                 </span>
               )}
             </button>
@@ -231,19 +184,19 @@ export function AiModelGeneratorModal({ onClose, shelves, activeShelfId, onModel
 
           <div className="ai-options-grid">
             <div className="ai-option-field">
-              <label htmlFor="hi3d-name" className="ai-field-label">Nome do modelo</label>
-              <input id="hi3d-name" className="ai-input" value={modelName} onChange={(event) => setModelName(event.target.value)} disabled={isGenerating} />
+              <label htmlFor="ai-name" className="ai-field-label">Nome do modelo</label>
+              <input id="ai-name" className="ai-input" value={modelName} onChange={(event) => setModelName(event.target.value)} disabled={isGenerating} />
             </div>
             <div className="ai-option-field">
-              <label htmlFor="hi3d-shelf" className="ai-field-label">Prateleira de destino</label>
-              <select id="hi3d-shelf" className="ai-select" value={selectedShelfId} onChange={(event) => setSelectedShelfId(event.target.value)} disabled={isGenerating}>
+              <label htmlFor="ai-shelf" className="ai-field-label">Prateleira de destino</label>
+              <select id="ai-shelf" className="ai-select" value={selectedShelfId} onChange={(event) => setSelectedShelfId(event.target.value)} disabled={isGenerating}>
                 <option value="">Sem prateleira específica</option>
                 {shelves.map((shelf) => <option key={shelf.id} value={shelf.id}>{shelf.name}</option>)}
               </select>
             </div>
             <div className="ai-option-field">
-              <label htmlFor="hi3d-rotation" className="ai-field-label">Rotação do modelo</label>
-              <select id="hi3d-rotation" className="ai-select" value={rotationDegrees} onChange={(event) => setRotationDegrees(Number(event.target.value))} disabled={isGenerating}>
+              <label htmlFor="ai-rotation" className="ai-field-label">Rotação do modelo</label>
+              <select id="ai-rotation" className="ai-select" value={rotationDegrees} onChange={(event) => setRotationDegrees(Number(event.target.value))} disabled={isGenerating}>
                 <option value={-90}>−90° (padrão)</option>
                 <option value={0}>0° (original)</option>
                 <option value={90}>+90°</option>
@@ -291,7 +244,7 @@ export function AiModelGeneratorModal({ onClose, shelves, activeShelfId, onModel
                 type="button"
                 className="btn btn-primary ai-submit-btn"
                 onClick={() => void handleStartGeneration()}
-                disabled={!accessKey.trim() || !secretKey.trim() || !selectedImage}
+                disabled={!credentials || !selectedImage}
               >
                 <Sparkles size={16} /> {taskId ? 'Retomar consulta' : 'Gerar modelo 3D'}
               </button>

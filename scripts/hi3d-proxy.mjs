@@ -28,3 +28,31 @@ export const hi3dProxy = {
     },
   },
 }
+
+// Fixed upstreams keep credentials isolated to the selected provider.
+for (const [provider, target, prefix, routes, assetHost] of [
+  ['meshy', 'https://api.meshy.ai', '/openapi/v1', 'image-to-3d(?:/[^/?]+)?', 'assets.meshy.ai'],
+  ['tripo', 'https://openapi.tripo3d.ai', '/v3', 'files|generation/image-to-model|tasks/[^/?]+', 'cdn.tripo3d.ai'],
+]) {
+  hi3dProxy[`^/api/${provider}/(${routes})(\\?|$)`] = {
+    target,
+    changeOrigin: true,
+    rewrite: path => path.replace(`/api/${provider}`, prefix),
+    configure(proxy) {
+      proxy.on('proxyReq', request => request.removeHeader('cookie'))
+      proxy.on('proxyRes', stripResponseCredentials)
+    },
+  }
+  hi3dProxy[`/api/${provider}/model-file/`] = {
+    target: `https://${assetHost}`,
+    changeOrigin: true,
+    rewrite: path => path.replace(`/api/${provider}/model-file`, ''),
+    configure(proxy) {
+      proxy.on('proxyReq', request => {
+        request.removeHeader('cookie')
+        request.removeHeader('authorization')
+      })
+      proxy.on('proxyRes', stripResponseCredentials)
+    },
+  }
+}

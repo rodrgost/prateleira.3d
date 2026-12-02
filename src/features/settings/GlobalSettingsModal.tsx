@@ -26,6 +26,7 @@ import type { GlobalSettings, LightingPreset, ShelfViewerSettings, SortOption } 
 import { GroundTextureInput } from '../../components/GroundTextureInput'
 import { DEFAULT_VIEWER_SETTINGS } from '../../storage/settingsStorage'
 import { GoogleDriveTab } from '../gdrive/GoogleDriveTab'
+import { AiCredentialsSettings } from './AiCredentialsSettings'
 import { LocalModelFolderSettings } from './LocalModelFolderSettings'
 import {
   getStoredImportPreference,
@@ -45,7 +46,7 @@ interface GlobalSettingsModalProps {
   onExportCatalog: () => void
   onClearAllData: () => Promise<void>
   onDataRestored?: () => Promise<void>
-  initialTab?: 'viewer' | 'appearance' | 'storage' | 'gdrive'
+  initialTab?: 'viewer' | 'appearance' | 'storage' | 'gdrive' | 'ai'
 }
 
 const BG_PRESETS = [
@@ -78,7 +79,7 @@ export function GlobalSettingsModal({
   onDataRestored,
   initialTab = 'viewer',
 }: GlobalSettingsModalProps) {
-  const [activeTab, setActiveTab] = useState<'viewer' | 'appearance' | 'storage' | 'gdrive'>(initialTab)
+  const [activeTab, setActiveTab] = useState<'viewer' | 'appearance' | 'storage' | 'gdrive' | 'ai'>(initialTab)
   const [localSettings, setLocalSettings] = useState<GlobalSettings>(settings)
   const [importPref, setImportPref] = useState<'ask' | 'move' | 'keep'>(() => getStoredImportPreference())
   const [systemDir, setSystemDir] = useState<string>('')
@@ -181,6 +182,9 @@ export function GlobalSettingsModal({
           >
             <Cloud size={16} />
             <span>Google Drive</span>
+          </button>
+          <button type="button" role="tab" aria-selected={activeTab === 'ai'} className={`settings-tab-btn ${activeTab === 'ai' ? 'active' : ''}`} onClick={() => setActiveTab('ai')}>
+            <Sparkles size={16} /><span>Geração com IA</span>
           </button>
         </nav>
 
@@ -534,6 +538,8 @@ export function GlobalSettingsModal({
               </div>
             </div>
           )}
+
+          {activeTab === 'ai' && <AiCredentialsSettings />}
 
           {activeTab === 'gdrive' && (
             <GoogleDriveTab
