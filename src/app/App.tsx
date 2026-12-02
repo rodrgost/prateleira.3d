@@ -768,7 +768,6 @@ export function App() {
   }
 
   const activeShelf = shelves.find((shelf) => shelf.id === activeShelfId)
-  const shelfMap = useMemo(() => Object.fromEntries(shelves.map((s) => [s.id, s.name])), [shelves])
 
   const unassignedModels = useMemo(() => {
     return models.filter((m) => {
@@ -1199,7 +1198,6 @@ export function App() {
             ) : viewMode === 'compact' ? (
               <div className="compact-grid" onDragOver={(event) => event.preventDefault()} onDrop={handleDrop}>
                 {visibleModels.map((model) => {
-                  const shelfName = model.shelfId ? shelfMap[model.shelfId] : undefined
                   return (
                     <div
                       key={model.id}
@@ -1239,10 +1237,6 @@ export function App() {
                           </span>
                         )}
                       </div>
-                      <div className="compact-card-body">
-                        <h3 className="compact-title">{model.name}</h3>
-                        {shelfName && <span className="compact-shelf-badge">{shelfName}</span>}
-                      </div>
                       <div className="compact-card-actions" onClick={(e) => e.stopPropagation()}>
                         {isTauriEnvironment() && (
                           <button
@@ -1254,14 +1248,6 @@ export function App() {
                             <Sparkles size={13} color="#c46843" />
                           </button>
                         )}
-                        <button
-                          type="button"
-                          className="compact-action-btn"
-                          title="Visualizar modelo 3D em tela cheia"
-                          onClick={() => void openModel(model)}
-                        >
-                          <Eye size={13} />
-                        </button>
                         <button
                           type="button"
                           className="compact-action-btn"

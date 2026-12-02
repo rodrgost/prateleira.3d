@@ -165,7 +165,7 @@ export function ShelfSettingsBar({
             </div>
 
             {/* 2. Chão e Modelo de Chão */}
-            <div className="settings-block full-width">
+            <div className="settings-block">
               <div className="settings-header-toggle">
                 <label className="settings-label">
                   <Layers size={14} />
@@ -211,11 +211,11 @@ export function ShelfSettingsBar({
 
             {/* 5. Auto-rotação & Velocidade */}
             <div className="settings-block">
-              <label className="settings-label">
-                <RotateCw size={14} />
-                <span>Auto-rotação no Visualizador</span>
-              </label>
-              <div className="settings-rotation-controls">
+              <div className="settings-header-toggle">
+                <label className="settings-label">
+                  <RotateCw size={14} />
+                  <span>Auto-rotação</span>
+                </label>
                 <button
                   type="button"
                   className={`settings-switch ${isAutoRotate ? 'on' : 'off'}`}
@@ -224,7 +224,8 @@ export function ShelfSettingsBar({
                   <span className="switch-knob" />
                   <span className="switch-text">{isAutoRotate ? 'Ativada' : 'Pausada'}</span>
                 </button>
-
+              </div>
+              <div className="settings-rotation-controls">
                 <div className="rotation-speed-box">
                   <div className="speed-header">
                     <span className="speed-title">Velocidade de Giro</span>
