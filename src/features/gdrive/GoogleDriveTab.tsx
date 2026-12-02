@@ -21,6 +21,7 @@ import {
   getStoredFolderId,
   getStoredLastBackup,
   getStoredUser,
+  isGoogleConnected,
   restoreAllDataFromDrive,
   restoreMetadataOnlyFromDrive,
   runDriveLibraryOperation,
@@ -34,6 +35,7 @@ interface GoogleDriveTabProps {
 
 export function GoogleDriveTab({ globalSettings, onDataRestored }: GoogleDriveTabProps) {
   const clientId = getStoredClientId()
+  const connected = isGoogleConnected()
   const [user, setUser] = useState<GDriveUser | null>(() => getStoredUser())
   const [lastBackup, setLastBackup] = useState<string | null>(() => getStoredLastBackup())
   const [folderId, setFolderId] = useState<string | null>(() => getStoredFolderId())
@@ -60,7 +62,7 @@ export function GoogleDriveTab({ globalSettings, onDataRestored }: GoogleDriveTa
     setIsProcessing(true)
     setStatusMessage(null)
     try {
-      const { user: authUser } = await authenticateGoogle(clientId, forceConsent)
+      const { user: authUser } = await authenticateGoogle(clientId, forceConsent, connected ? undefined : user?.email)
       setUser(authUser)
       setStatusMessage({ type: 'success', text: `Conectado com sucesso como ${authUser.name || authUser.email || 'Usuário'}!` })
     } catch (err) {
@@ -238,9 +240,9 @@ export function GoogleDriveTab({ globalSettings, onDataRestored }: GoogleDriveTa
             <div>
               <div className="gdrive-title-row">
                 <h3>{user ? user.name || 'Conta Google Conectada' : 'Google Drive Não Conectado'}</h3>
-                <span className={`gdrive-badge ${user ? 'connected' : 'disconnected'}`}>
+                <span className={`gdrive-badge ${connected ? 'connected' : 'disconnected'}`}>
                   <span className="badge-dot" />
-                  {user ? 'Conectado' : 'Desconectado'}
+                  {connected ? 'Conectado' : 'Desconectado'}
                 </span>
               </div>
               <p className="gdrive-subtitle">
@@ -250,7 +252,7 @@ export function GoogleDriveTab({ globalSettings, onDataRestored }: GoogleDriveTa
           </div>
 
           <div className="gdrive-header-actions">
-            {user ? (
+            {user && (
               <button
                 type="button"
                 className="gdrive-btn-secondary"
@@ -261,7 +263,8 @@ export function GoogleDriveTab({ globalSettings, onDataRestored }: GoogleDriveTa
                 <LogOut size={15} />
                 <span>Desconectar</span>
               </button>
-            ) : (
+            )}
+            {!connected && (
               <button
                 type="button"
                 className="gdrive-btn-primary"
@@ -269,7 +272,7 @@ export function GoogleDriveTab({ globalSettings, onDataRestored }: GoogleDriveTa
                 disabled={isProcessing || !clientId.trim()}
               >
                 <Cloud size={16} />
-                <span>Conectar com Google</span>
+                <span>{user ? 'Reconectar com Google' : 'Conectar com Google'}</span>
               </button>
             )}
           </div>

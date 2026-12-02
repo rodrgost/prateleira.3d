@@ -46,6 +46,8 @@ import {
   ensureModelFileDownloaded,
   getStoredUser,
   isGoogleConnected,
+  loadGoogleScript,
+  runDriveDeletionWithReconnect,
   runDriveLibraryOperation,
   trashModelBackup,
 } from '../features/gdrive/googleDriveService'
@@ -154,6 +156,10 @@ export function App() {
   }, [reloadAllData])
 
   useEffect(() => {
+    if (getStoredUser()) void loadGoogleScript().catch(() => undefined)
+  }, [])
+
+  useEffect(() => {
     return () => {
       Object.values(thumbnailUrlsRef.current).forEach((url) => URL.revokeObjectURL(url))
     }
@@ -239,11 +245,12 @@ export function App() {
   }
 
   // Execute import operation
-  async function executeImport(items: SelectedImportItem[], moveToSystemFolder: boolean) {
+  async function executeImport(items: SelectedImportItem[], moveToSystemFolder: boolean, destinationId = activeShelfId) {
     setIsProcessing(true)
     setMessage('Importando modelo(s) 3D...')
     const imported: ModelAsset[] = []
     let folderCopyFailures = 0
+    const targetShelf = shelves.find((shelf) => shelf.id === destinationId)
 
     for (const item of items) {
       try {
@@ -262,14 +269,23 @@ export function App() {
           name: item.name || processed.name.replace(/\.(glb|gltf)$/i, ''),
           format: validation.format,
           sizeBytes: processed.blob.size,
-          shelfId: activeShelfId !== 'all' ? activeShelfId : undefined,
           tags: [],
           createdAt: new Date().toISOString(),
         }
-        const targetShelf = activeShelfId !== 'all' ? shelves.find((s) => s.id === activeShelfId) : undefined
         const targetSettings = resolveViewerSettings(targetShelf?.settings, globalSettings, theme)
         const thumbnail = await generateModelThumbnail(processed.blob, targetSettings)
-        await shelfDatabase.models.put({ ...model, file: processed.blob, thumbnail: thumbnail ?? undefined })
+        const updatedShelf = await shelfDatabase.transaction('rw', shelfDatabase.models, shelfDatabase.shelves, async () => {
+          const shelf = targetShelf && await shelfDatabase.shelves.get(targetShelf.id)
+          model.shelfId = shelf?.id
+          await shelfDatabase.models.put({ ...model, file: processed.blob, thumbnail: thumbnail ?? undefined })
+          if (!shelf) return
+          const updated = { ...shelf, modelIds: [...(shelf.modelIds || []), model.id] }
+          await shelfDatabase.shelves.put(updated)
+          return updated
+        })
+        if (updatedShelf) {
+          setShelves((current) => current.map((shelf) => shelf.id === updatedShelf.id ? updatedShelf : shelf))
+        }
         if (!await copyModelToLocalFolder(model.id)) folderCopyFailures++
 
         if (thumbnail) {
@@ -285,18 +301,6 @@ export function App() {
     }
 
     if (imported.length > 0) {
-      if (activeShelfId !== 'all') {
-        const targetShelf = shelves.find((s) => s.id === activeShelfId)
-        if (targetShelf) {
-          const updatedShelf = {
-            ...targetShelf,
-            modelIds: [...(targetShelf.modelIds || []), ...imported.map((m) => m.id)],
-          }
-          await shelfDatabase.shelves.put(updatedShelf)
-          setShelves((current) => current.map((s) => (s.id === targetShelf.id ? updatedShelf : s)))
-        }
-      }
-
       setModels((current) => [...imported, ...current])
       setMessage(
         `${imported.length} modelo(s) importado(s)${
@@ -308,6 +312,7 @@ export function App() {
     }
 
     setIsProcessing(false)
+    return imported
   }
 
   // Import files wrapper
@@ -539,17 +544,28 @@ export function App() {
     deletingModelRef.current = true
     setIsProcessing(true)
     let removedFromDrive = false
-    try {
-      removedFromDrive = await runDriveLibraryOperation(async () => {
-        const trashed = hasDriveAccount && await trashModelBackup(model.id)
-        await shelfDatabase.transaction('rw', shelfDatabase.models, shelfDatabase.shelves, async () => {
-          await shelfDatabase.models.delete(model.id)
-          await shelfDatabase.shelves.toCollection().filter((shelf) => shelf.modelIds?.includes(model.id))
-            .modify((shelf) => { shelf.modelIds = shelf.modelIds.filter((id) => id !== model.id) })
-        })
-        return trashed
+    let reconnectAttempted = false
+    const remove = () => runDriveLibraryOperation(async () => {
+      const trashed = hasDriveAccount && await trashModelBackup(model.id)
+      await shelfDatabase.transaction('rw', shelfDatabase.models, shelfDatabase.shelves, async () => {
+        await shelfDatabase.models.delete(model.id)
+        await shelfDatabase.shelves.toCollection().filter((shelf) => shelf.modelIds?.includes(model.id))
+          .modify((shelf) => { shelf.modelIds = shelf.modelIds.filter((id) => id !== model.id) })
       })
+      return trashed
+    })
+    try {
+      removedFromDrive = hasDriveAccount
+        ? await runDriveDeletionWithReconnect(remove, () => {
+            reconnectAttempted = true
+            setMessage('Reconectando ao Google Drive para concluir a exclusão...')
+          })
+        : await remove()
     } catch (error) {
+      if (reconnectAttempted && !isGoogleConnected()) {
+        setSettingsInitialTab('gdrive')
+        setShowGlobalSettingsModal(true)
+      }
       setMessage(`O modelo continua na biblioteca. ${error instanceof Error ? error.message : 'Não foi possível concluir a exclusão.'}`)
       return
     } finally {
@@ -739,8 +755,10 @@ export function App() {
     saveStoredGlobalSettings(updated)
   }
 
-  async function handleModelGeneratedAndImport(file: File) {
-    await importFiles([file])
+  async function handleModelGeneratedAndImport(file: File, shelfId: string, modelName: string) {
+    const [model] = await executeImport([{ file, name: modelName, sizeBytes: file.size }], false, shelfId)
+    if (!model) throw new Error('O modelo foi gerado, mas não pôde ser salvo na biblioteca.')
+    setActiveShelfId(model.shelfId ?? 'all')
   }
 
   const activeShelf = shelves.find((shelf) => shelf.id === activeShelfId)
@@ -1045,7 +1063,7 @@ export function App() {
                   className="ai-generator-trigger-btn"
                   onClick={() => setShowAiGeneratorModal(true)}
                   disabled={isProcessing}
-                  title="Gerar modelo 3D a partir de foto ou texto com a Meshy"
+                  title="Gerar modelo 3D a partir de imagem com a Hi3D"
                 >
                   <Sparkles size={16} />
                   <span>Gerar com IA</span>
@@ -1464,13 +1482,14 @@ export function App() {
       )}
 
       {/* AI 3D Generator Modal */}
-      <AiModelGeneratorModal
-        isOpen={showAiGeneratorModal}
-        onClose={() => setShowAiGeneratorModal(false)}
-        shelves={shelves}
-        activeShelfId={activeShelfId}
-        onModelGeneratedAndImport={handleModelGeneratedAndImport}
-      />
+      {showAiGeneratorModal && (
+        <AiModelGeneratorModal
+          onClose={() => setShowAiGeneratorModal(false)}
+          shelves={shelves}
+          activeShelfId={activeShelfId}
+          onModelGeneratedAndImport={handleModelGeneratedAndImport}
+        />
+      )}
 
       {/* 3D Model Single Inspection Modal */}
       {selectedModel && selectedModelUrl && (

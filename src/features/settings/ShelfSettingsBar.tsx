@@ -1,5 +1,4 @@
 import {
-  CircleDot,
   Compass,
   Grid,
   Layers,
@@ -14,7 +13,8 @@ import {
   X,
 } from 'lucide-react'
 import { useState } from 'react'
-import type { GroundType, LightingPreset, Shelf, ShelfViewerSettings } from '../../domain/types'
+import type { LightingPreset, Shelf, ShelfViewerSettings } from '../../domain/types'
+import { GroundTextureInput } from '../../components/GroundTextureInput'
 
 interface ShelfSettingsBarProps {
   shelf: Shelf | undefined
@@ -37,19 +37,12 @@ const BG_PRESETS = [
   { name: 'Branco Studio', color: '#f8fafc' },
 ]
 
-const GROUND_TYPES: { type: GroundType; label: string; desc: string }[] = [
-  { type: 'shadow', label: 'Sombra Suave', desc: 'Oclusão de contato realista' },
-  { type: 'pedestal', label: 'Pedestal 3D', desc: 'Podium chanfrado de vitrine' },
-]
-
 const LIGHTING_PRESETS: { preset: LightingPreset; label: string }[] = [
   { preset: 'studio', label: 'Estúdio' },
   { preset: 'dramatic', label: 'Dramática' },
   { preset: 'warm', label: 'Quente' },
   { preset: 'soft', label: 'Suave' },
 ]
-
-const GROUND_COLOR_PRESETS = ['#4f627d', '#38bdf8', '#818cf8', '#34d399', '#f59e0b', '#94a3b8', '#ffffff', '#222226']
 
 export function ShelfSettingsBar({
   shelf,
@@ -72,16 +65,15 @@ export function ShelfSettingsBar({
         settings.backgroundColor ||
           settings.showGround !== undefined ||
           settings.groundType ||
-          settings.groundColor ||
+          settings.groundTexture !== undefined ||
           settings.autoRotate !== undefined ||
           settings.autoRotateSpeed !== undefined ||
           settings.lighting
       )
 
   const currentBg = settings.backgroundColor || '#141519'
-  const isGroundActive = settings.showGround ?? true
-  const currentGroundType: GroundType = settings.groundType || 'grid'
-  const currentGroundColor = settings.groundColor || '#4f627d'
+  const groundType = settings.groundType ?? globalViewerSettings?.groundType
+  const isGroundActive = (settings.showGround ?? globalViewerSettings?.showGround ?? true) && groundType !== 'none'
   const isAutoRotate = settings.autoRotate ?? false
   const currentSpeed = settings.autoRotateSpeed ?? 2.0
   const currentLighting: LightingPreset = settings.lighting || 'studio'
@@ -177,12 +169,12 @@ export function ShelfSettingsBar({
               <div className="settings-header-toggle">
                 <label className="settings-label">
                   <Layers size={14} />
-                  <span>Chão no Modelo 3D</span>
+                  <span>Base do modelo 3D</span>
                 </label>
                 <button
                   type="button"
                   className={`settings-switch ${isGroundActive ? 'on' : 'off'}`}
-                  onClick={() => update({ showGround: !isGroundActive })}
+                  onClick={() => update({ showGround: !isGroundActive, groundType: 'image' })}
                 >
                   <span className="switch-knob" />
                   <span className="switch-text">{isGroundActive ? 'Habilitado' : 'Desabilitado'}</span>
@@ -190,56 +182,12 @@ export function ShelfSettingsBar({
               </div>
 
               {isGroundActive && (
-                <div className="ground-types-grid">
-                  {GROUND_TYPES.map((g) => (
-                    <button
-                      key={g.type}
-                      type="button"
-                      className={`ground-type-card ${currentGroundType === g.type ? 'active' : ''}`}
-                      onClick={() => update({ groundType: g.type })}
-                    >
-                      <div className="ground-icon-wrap">
-                        {g.type === 'shadow' && <CircleDot size={18} />}
-                        {g.type === 'pedestal' && <Layers size={18} />}
-                      </div>
-                      <div className="ground-card-info">
-                        <strong>{g.label}</strong>
-                        <span>{g.desc}</span>
-                      </div>
-                    </button>
-                  ))}
-                </div>
+                <GroundTextureInput
+                  texture={settings.groundTexture ?? globalViewerSettings?.groundTexture}
+                  onChange={(groundTexture) => onUpdateSettings({ groundTexture })}
+                />
               )}
             </div>
-
-            {/* 3. Cor do Chão / Grade */}
-            {isGroundActive && currentGroundType !== 'shadow' && (
-              <div className="settings-block">
-                <label className="settings-label">
-                  <Palette size={14} />
-                  <span>Cor do Chão / Base</span>
-                </label>
-                <div className="color-swatches-row">
-                  {GROUND_COLOR_PRESETS.map((color) => (
-                    <button
-                      key={color}
-                      type="button"
-                      className={`color-swatch-btn ${currentGroundColor.toLowerCase() === color.toLowerCase() ? 'active' : ''}`}
-                      style={{ backgroundColor: color }}
-                      onClick={() => update({ groundColor: color })}
-                    />
-                  ))}
-                  <label className="custom-color-picker" title="Cor personalizada da base">
-                    <input
-                      type="color"
-                      value={currentGroundColor}
-                      onChange={(e) => update({ groundColor: e.target.value })}
-                    />
-                    <span>Custom</span>
-                  </label>
-                </div>
-              </div>
-            )}
 
             {/* 4. Iluminação */}
             <div className="settings-block">

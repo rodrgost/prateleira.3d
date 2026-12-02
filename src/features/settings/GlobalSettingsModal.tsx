@@ -1,6 +1,5 @@
 import {
   ArrowUpDown,
-  CircleDot,
   Cloud,
   Compass,
   Download,
@@ -23,7 +22,8 @@ import {
   X,
 } from 'lucide-react'
 import { useState, useEffect } from 'react'
-import type { GlobalSettings, GroundType, LightingPreset, ShelfViewerSettings, SortOption } from '../../domain/types'
+import type { GlobalSettings, LightingPreset, ShelfViewerSettings, SortOption } from '../../domain/types'
+import { GroundTextureInput } from '../../components/GroundTextureInput'
 import { DEFAULT_VIEWER_SETTINGS } from '../../storage/settingsStorage'
 import { GoogleDriveTab } from '../gdrive/GoogleDriveTab'
 import { LocalModelFolderSettings } from './LocalModelFolderSettings'
@@ -59,19 +59,12 @@ const BG_PRESETS = [
   { name: 'Branco Studio', color: '#f8fafc' },
 ]
 
-const GROUND_TYPES: { type: GroundType; label: string; desc: string }[] = [
-  { type: 'shadow', label: 'Sombra Suave', desc: 'Oclusão de contato realista' },
-  { type: 'pedestal', label: 'Pedestal 3D', desc: 'Podium chanfrado de vitrine' },
-]
-
 const LIGHTING_PRESETS: { preset: LightingPreset; label: string }[] = [
   { preset: 'studio', label: 'Estúdio' },
   { preset: 'dramatic', label: 'Dramática' },
   { preset: 'warm', label: 'Quente' },
   { preset: 'soft', label: 'Suave' },
 ]
-
-const GROUND_COLOR_PRESETS = ['#4f627d', '#38bdf8', '#818cf8', '#34d399', '#f59e0b', '#94a3b8', '#ffffff', '#222226']
 
 export function GlobalSettingsModal({
   settings,
@@ -123,9 +116,7 @@ export function GlobalSettingsModal({
   }
 
   const currentBg = localSettings.viewer.backgroundColor || '#141519'
-  const isGroundActive = localSettings.viewer.showGround ?? true
-  const currentGroundType = localSettings.viewer.groundType || 'grid'
-  const currentGroundColor = localSettings.viewer.groundColor || '#4f627d'
+  const isGroundActive = localSettings.viewer.showGround !== false && localSettings.viewer.groundType !== 'none'
   const isAutoRotate = localSettings.viewer.autoRotate ?? false
   const currentSpeed = localSettings.viewer.autoRotateSpeed ?? 2.0
   const currentLighting = localSettings.viewer.lighting || 'studio'
@@ -234,12 +225,12 @@ export function GlobalSettingsModal({
                 <div className="settings-header-toggle">
                   <label className="section-title">
                     <Layers size={15} />
-                    <span>Exibir Chão por Padrão</span>
+                    <span>Exibir base por padrão</span>
                   </label>
                   <button
                     type="button"
                     className={`settings-switch ${isGroundActive ? 'on' : 'off'}`}
-                    onClick={() => updateViewer({ showGround: !isGroundActive })}
+                    onClick={() => updateViewer({ showGround: !isGroundActive, groundType: 'image' })}
                   >
                     <span className="switch-knob" />
                     <span className="switch-text">{isGroundActive ? 'Habilitado' : 'Desabilitado'}</span>
@@ -247,56 +238,12 @@ export function GlobalSettingsModal({
                 </div>
 
                 {isGroundActive && (
-                  <div className="ground-types-grid" style={{ marginTop: '0.75rem' }}>
-                    {GROUND_TYPES.map((g) => (
-                      <button
-                        key={g.type}
-                        type="button"
-                        className={`ground-type-card ${currentGroundType === g.type ? 'active' : ''}`}
-                        onClick={() => updateViewer({ groundType: g.type })}
-                      >
-                        <div className="ground-icon-wrap">
-                          {g.type === 'shadow' && <CircleDot size={18} />}
-                          {g.type === 'pedestal' && <Layers size={18} />}
-                        </div>
-                        <div className="ground-card-info">
-                          <strong>{g.label}</strong>
-                          <span>{g.desc}</span>
-                        </div>
-                      </button>
-                    ))}
-                  </div>
+                  <GroundTextureInput
+                    texture={localSettings.viewer.groundTexture}
+                    onChange={(groundTexture) => updateViewer({ groundTexture })}
+                  />
                 )}
               </div>
-
-              {/* 3. Cor do Chão / Grade Padrão */}
-              {isGroundActive && currentGroundType !== 'shadow' && (
-                <div className="settings-section">
-                  <label className="section-title">
-                    <Palette size={15} />
-                    <span>Cor Padrão do Chão / Base</span>
-                  </label>
-                  <div className="color-swatches-row">
-                    {GROUND_COLOR_PRESETS.map((color) => (
-                      <button
-                        key={color}
-                        type="button"
-                        className={`color-swatch-btn ${currentGroundColor.toLowerCase() === color.toLowerCase() ? 'active' : ''}`}
-                        style={{ backgroundColor: color }}
-                        onClick={() => updateViewer({ groundColor: color })}
-                      />
-                    ))}
-                    <label className="custom-color-picker" title="Cor customizada">
-                      <input
-                        type="color"
-                        value={currentGroundColor}
-                        onChange={(e) => updateViewer({ groundColor: e.target.value })}
-                      />
-                      <span>Custom</span>
-                    </label>
-                  </div>
-                </div>
-              )}
 
               {/* 4. Iluminação Padrão & Auto-rotação */}
               <div className="settings-columns-row">

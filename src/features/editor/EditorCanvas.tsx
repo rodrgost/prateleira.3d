@@ -245,6 +245,7 @@ function EditorSceneContent({
         ref={orbitControlsRef}
         makeDefault
         dampingFactor={0.08}
+        zoomSpeed={2}
         minDistance={0.5}
         maxDistance={50}
       />

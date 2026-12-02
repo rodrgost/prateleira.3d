@@ -58,6 +58,8 @@ declare global {
           initTokenClient: (config: {
             client_id: string
             scope: string
+            login_hint?: string
+            error_callback?: (error: { type: string }) => void
             callback: (response: {
               access_token?: string
               error?: string
@@ -94,7 +96,10 @@ export function loadGoogleScript(): Promise<void> {
     script.async = true
     script.defer = true
     script.onload = () => resolve()
-    script.onerror = () => reject(new Error('Falha ao carregar script do Google Identity Services'))
+    script.onerror = () => {
+      script.remove()
+      reject(new Error('Falha ao carregar script do Google Identity Services'))
+    }
     document.head.appendChild(script)
   })
 }
@@ -183,17 +188,52 @@ export function disconnectGoogle(): void {
   setStoredFolderId(null)
 }
 
+class DriveReconnectionRequiredError extends Error {
+  constructor(message: string, readonly forceConsent = false) {
+    super(message)
+  }
+}
+
+export async function runDriveDeletionWithReconnect<T>(
+  operation: () => Promise<T>,
+  onReconnect: () => void,
+): Promise<T> {
+  const expectedEmail = getStoredUser()?.email
+  const reconnect = (forceConsent = false) => {
+    onReconnect()
+    return authenticateGoogle(undefined, forceConsent, expectedEmail)
+  }
+
+  if (!isGoogleConnected()) {
+    await reconnect()
+    return operation()
+  }
+
+  try {
+    return await operation()
+  } catch (error) {
+    if (!(error instanceof DriveReconnectionRequiredError)) throw error
+    await reconnect(error.forceConsent)
+    return operation()
+  }
+}
+
 /**
  * Handles Drive API errors, resetting cached tokens and returning user-friendly messages
  */
 function handleDriveApiError(res: Response, text: string, actionDesc: string): Error {
-  saveStoredAccessToken(null)
+  if (res.status === 401) {
+    saveStoredAccessToken(null)
+    return new DriveReconnectionRequiredError('A sessão do Google Drive expirou.')
+  }
   if (
     res.status === 403 &&
     (text.includes('ACCESS_TOKEN_SCOPE_INSUFFICIENT') || text.includes('insufficientPermissions'))
   ) {
-    return new Error(
-      'Permissão insuficiente no Google Drive (403): O token não possui acesso aos arquivos. Ao fazer login na tela do Google, você DEVE marcar a caixa de seleção permitindo "Ver, criar e editar arquivos no Google Drive que você usar com este app". Clique em "Conectar com Google" novamente para marcar.'
+    saveStoredAccessToken(null)
+    return new DriveReconnectionRequiredError(
+      'Permissão insuficiente no Google Drive. Autorize o acesso aos arquivos ao reconectar.',
+      true,
     )
   }
   return new Error(`${actionDesc} (${res.status}): ${text}`)
@@ -204,7 +244,8 @@ function handleDriveApiError(res: Response, text: string, actionDesc: string): E
  */
 export async function authenticateGoogle(
   clientIdOverride?: string,
-  forceConsent: boolean = false
+  forceConsent = false,
+  expectedEmail?: string,
 ): Promise<{ token: string; user: GDriveUser }> {
   const clientId = clientIdOverride?.trim() || getStoredClientId()
   if (!clientId) {
@@ -212,7 +253,7 @@ export async function authenticateGoogle(
   }
 
   // Check if current cached/stored token is still valid (unless forceConsent requested)
-  if (!forceConsent) {
+  if (!forceConsent && !expectedEmail) {
     const validToken = getStoredAccessToken()
     if (validToken) {
       const user = getStoredUser() || (await fetchGoogleUserInfo(validToken))
@@ -220,7 +261,8 @@ export async function authenticateGoogle(
     }
   }
 
-  await loadGoogleScript()
+  const sdkWasReady = Boolean(window.google?.accounts?.oauth2)
+  if (!sdkWasReady) await loadGoogleScript()
 
   if (!window.google?.accounts?.oauth2) {
     throw new Error('SDK do Google Identity Services não disponível.')
@@ -230,11 +272,20 @@ export async function authenticateGoogle(
     try {
       const tokenClient = window.google!.accounts.oauth2.initTokenClient({
         client_id: clientId,
+        login_hint: expectedEmail,
         scope: [
           'https://www.googleapis.com/auth/drive.file',
           'https://www.googleapis.com/auth/userinfo.profile',
           'https://www.googleapis.com/auth/userinfo.email',
         ].join(' '),
+        error_callback: ({ type }) => {
+          const message = type === 'popup_failed_to_open'
+            ? 'O navegador bloqueou a janela do Google. Use Reconectar com Google nas configurações.'
+            : type === 'popup_closed'
+              ? 'A janela de conexão do Google foi fechada.'
+              : 'Não foi possível abrir a conexão com o Google.'
+          reject(new Error(message))
+        },
         callback: async (response) => {
           if (response.error) {
             saveStoredAccessToken(null)
@@ -264,19 +315,15 @@ export async function authenticateGoogle(
 
           const token = response.access_token
           const expiresIn = response.expires_in || 3600
-          saveStoredAccessToken(token, expiresIn)
-
-          try {
-            const user = await fetchGoogleUserInfo(token)
-            saveStoredUser(user)
-            saveStoredClientId(clientId)
-            resolve({ token, user })
-          } catch (err) {
-            console.warn('Não foi possível obter dados do perfil Google:', err)
-            const fallbackUser: GDriveUser = { name: 'Conta Google Conectada' }
-            saveStoredUser(fallbackUser)
-            resolve({ token, user: fallbackUser })
+          const user = await fetchGoogleUserInfo(token).catch(() => ({ name: 'Conta Google Conectada' } as GDriveUser))
+          if (expectedEmail && user.email?.toLowerCase() !== expectedEmail.toLowerCase()) {
+            reject(new Error('Reconecte a mesma conta do Google Drive para concluir a exclusão.'))
+            return
           }
+          saveStoredAccessToken(token, expiresIn)
+          saveStoredUser(user)
+          saveStoredClientId(clientId)
+          resolve({ token, user })
         },
       })
 
@@ -511,7 +558,7 @@ export async function downloadFileJson<T = unknown>(fileId: string, token?: stri
 
 export async function trashModelBackup(modelId: string): Promise<boolean> {
   const token = getStoredAccessToken()
-  if (!token) throw new Error('Reconecte o Google Drive nas configurações e tente excluir novamente.')
+  if (!token) throw new DriveReconnectionRequiredError('Reconecte o Google Drive nas configurações e tente excluir novamente.')
 
   const root = await findFolder('Prateleira 3D', undefined, token)
   if (!root) return false
@@ -555,8 +602,7 @@ export async function trashModelBackup(modelId: string): Promise<boolean> {
     })
     if (!response.ok) {
       const details = await response.text()
-      if (response.status === 401) throw handleDriveApiError(response, details, 'Falha ao excluir arquivo do Drive')
-      throw new Error(`Falha ao excluir arquivo do Google Drive (${response.status}).`)
+      throw handleDriveApiError(response, details, 'Falha ao excluir arquivo do Google Drive')
     }
     changed = true
   }

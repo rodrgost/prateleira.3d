@@ -320,8 +320,8 @@ export function ShelfShowcaseModal({
             <ModelViewer
               url={currentModelUrl}
               showGround={viewerSettings.showGround ?? true}
-              groundType={viewerSettings.groundType || 'grid'}
-              groundColor={viewerSettings.groundColor || '#4f627d'}
+              groundType={viewerSettings.groundType}
+              groundTexture={viewerSettings.groundTexture}
               autoRotate={true}
               autoRotateSpeed={viewerSettings.autoRotateSpeed ?? 2.0}
               lighting={viewerSettings.lighting || 'studio'}

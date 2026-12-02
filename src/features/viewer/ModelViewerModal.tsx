@@ -1,4 +1,5 @@
 import { SafeCanvas } from '../../components/SafeCanvas'
+import { GroundTextureInput } from '../../components/GroundTextureInput'
 import {
   ArrowDown,
   ArrowUp,
@@ -25,7 +26,7 @@ import {
   X,
 } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
-import type { GroundType, LightingPreset, ModelAsset, ShelfViewerSettings } from '../../domain/types'
+import type { LightingPreset, ModelAsset, ShelfViewerSettings } from '../../domain/types'
 import { ModelViewer } from './ModelViewer'
 import { launchDesktopPet, isTauriEnvironment } from '../desktop-pet/desktopPetService'
 
@@ -58,9 +59,8 @@ export function ModelViewerModal({
 
   // Local active view settings for real-time adjustments inside the modal
   const [lighting, setLighting] = useState<LightingPreset>(initialSettings.lighting || 'studio')
-  const [groundType, setGroundType] = useState<GroundType>(initialSettings.groundType || 'shadow')
-  const [showGround, setShowGround] = useState<boolean>(initialSettings.showGround ?? true)
-  const [groundColor, setGroundColor] = useState<string>(initialSettings.groundColor || '#4f627d')
+  const [showGround, setShowGround] = useState(initialSettings.showGround !== false && initialSettings.groundType !== 'none')
+  const [groundTexture, setGroundTexture] = useState(initialSettings.groundTexture)
   const [autoRotate, setAutoRotate] = useState<boolean>(initialSettings.autoRotate ?? false)
   const [autoRotateSpeed, setAutoRotateSpeed] = useState<number>(initialSettings.autoRotateSpeed ?? 2.0)
   const [backgroundColor, setBackgroundColor] = useState<string>(initialSettings.backgroundColor || '#111215')
@@ -288,8 +288,7 @@ export function ModelViewerModal({
             <ModelViewer
               url={modelUrl}
               showGround={showGround}
-              groundType={groundType}
-              groundColor={groundColor}
+              groundTexture={groundTexture}
               autoRotate={autoRotate}
               autoRotateSpeed={autoRotateSpeed}
               lighting={lighting}
@@ -583,11 +582,11 @@ export function ModelViewerModal({
                 </div>
               </div>
 
-              {/* 6. Ground / Pedestal Type */}
+              {/* Ground image */}
               <div className="viewer-hud-group">
                 <div className="viewer-hud-label-toggle">
                   <span>
-                    <Layers size={12} /> Chão / Base
+                    <Layers size={12} /> Base
                   </span>
                   <button
                     type="button"
@@ -598,24 +597,7 @@ export function ModelViewerModal({
                   </button>
                 </div>
                 {showGround && (
-                  <div className="viewer-hud-grid">
-                    {(
-                      [
-                        { id: 'shadow', label: 'Sombra' },
-                        { id: 'pedestal', label: 'Pedestal' },
-                        { id: 'none', label: 'Sem' },
-                      ] as const
-                    ).map((type) => (
-                      <button
-                        key={type.id}
-                        type="button"
-                        className={`viewer-hud-mini-btn ${groundType === type.id ? 'active' : ''}`}
-                        onClick={() => setGroundType(type.id)}
-                      >
-                        {type.label}
-                      </button>
-                    ))}
-                  </div>
+                  <GroundTextureInput texture={groundTexture} onChange={setGroundTexture} />
                 )}
               </div>
             </div>

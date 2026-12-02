@@ -2566,6 +2566,59 @@ h1 {
 }
 
 /* GROUND TYPES GRID */
+.ground-texture-setting {
+  margin-top: 10px;
+}
+
+.ground-texture-preview {
+  display: block;
+  flex: 0 0 40px;
+  width: 40px;
+  height: 40px;
+  border-radius: 6px;
+  object-fit: cover;
+}
+
+.ground-texture-controls {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.ground-texture-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  gap: 6px;
+}
+
+.ground-texture-options .ground-texture-option {
+  justify-content: flex-start;
+  text-align: left;
+  white-space: normal;
+}
+
+.ground-texture-options .ground-texture-option[aria-pressed='true'] {
+  border-color: var(--accent-primary);
+  background: var(--accent-primary-light);
+}
+
+.ground-texture-custom {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ground-texture-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ground-texture-actions .action-outline-btn {
+  white-space: normal;
+}
+
 .ground-types-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
@@ -3378,7 +3431,7 @@ h1 {
 }
 
 /* =========================================================
-   AI 3D GENERATOR (TRIPO3D) STYLES
+   AI 3D GENERATOR STYLES
    ========================================================= */
 
 .ai-generator-trigger-btn {
@@ -3645,6 +3698,12 @@ h1 {
 .ai-key-save-btn:disabled {
   opacity: 0.4;
   cursor: not-allowed;
+}
+
+.ai-credential-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .ai-helper-text {

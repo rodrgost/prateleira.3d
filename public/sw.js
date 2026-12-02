@@ -38,7 +38,7 @@ self.addEventListener('fetch', (event) => {
   const request = event.request;
   const url = new URL(request.url);
 
-  // Skip non-GET requests or Tripo API proxy requests
+  // Skip non-GET requests and API routes.
   if (request.method !== 'GET' || url.pathname.startsWith('/api/')) {
     return;
   }

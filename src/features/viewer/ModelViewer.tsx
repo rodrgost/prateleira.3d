@@ -1,7 +1,8 @@
-import { Center, ContactShadows, Grid, OrbitControls, useGLTF } from '@react-three/drei'
+import { Center, OrbitControls, useGLTF } from '@react-three/drei'
 import { useFrame, useThree } from '@react-three/fiber'
 import { Component, Suspense, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
-import { Box3, DoubleSide, Euler, MOUSE, Vector3 } from 'three'
+import { Box3, Euler, MOUSE, type Texture, Vector3 } from 'three'
+import { GROUND_OFFSET, GROUND_SIZE, loadGroundTexture } from '../../domain/groundTexture'
 import type { GroundType, LightingPreset } from '../../domain/types'
 import type { CameraActionSignal } from './ModelViewerModal'
 
@@ -9,7 +10,7 @@ export interface ModelViewerProps {
   url: string
   showGround?: boolean
   groundType?: GroundType
-  groundColor?: string
+  groundTexture?: string
   autoRotate?: boolean
   autoRotateSpeed?: number
   lighting?: LightingPreset
@@ -114,56 +115,35 @@ function ViewerLighting({ preset = 'studio' }: { preset?: LightingPreset }) {
   }
 }
 
-function GroundRenderer({
-  groundType,
-  groundColor = '#4f627d',
-  bottomY = -1.1,
-  autoRotate = false,
-}: {
-  groundType: GroundType
-  groundColor?: string
-  bottomY: number
-  autoRotate?: boolean
-}) {
-  if (groundType === 'none') return null
+function GroundImage({ image, bottomY }: { image?: string; bottomY: number }) {
+  const [texture, setTexture] = useState<Texture | null>(null)
 
-  const shadowFrames = autoRotate ? Infinity : 1
+  useEffect(() => {
+    let active = true
+    let loaded: Texture | undefined
+    setTexture(null)
+    void loadGroundTexture(image).then((result) => {
+      if (!active) {
+        result.dispose()
+        return
+      }
+      loaded = result
+      setTexture(result)
+    }).catch((error) => console.warn('Falha ao carregar a imagem da base:', error))
+    return () => {
+      active = false
+      loaded?.dispose()
+    }
+  }, [image])
 
-  switch (groundType) {
-    case 'pedestal':
-      return (
-        <group position={[0, bottomY - 0.08, 0]}>
-          <mesh receiveShadow position={[0, 0, 0]}>
-            <cylinderGeometry args={[2.2, 2.3, 0.16, 48]} />
-            <meshStandardMaterial
-              color={groundColor}
-              roughness={0.35}
-              metalness={0.2}
-            />
-          </mesh>
-          <mesh position={[0, 0.082, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-            <ringGeometry args={[2.14, 2.2, 48]} />
-            <meshStandardMaterial color="#ffffff" opacity={0.6} transparent roughness={0.1} metalness={0.8} />
-          </mesh>
-          <ContactShadows position={[0, -0.09, 0]} opacity={0.8} scale={7} blur={2.0} far={2.5} resolution={256} frames={shadowFrames} />
-        </group>
-      )
+  if (!texture) return null
 
-    case 'shadow':
-    default:
-      return (
-        <ContactShadows
-          position={[0, bottomY, 0]}
-          opacity={0.75}
-          scale={9}
-          blur={1.8}
-          far={3.5}
-          resolution={256}
-          frames={shadowFrames}
-          color={groundColor === '#4f627d' ? '#000000' : groundColor}
-        />
-      )
-  }
+  return (
+    <mesh position={[0, bottomY - GROUND_OFFSET, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+      <planeGeometry args={[GROUND_SIZE, GROUND_SIZE]} />
+      <meshBasicMaterial map={texture} toneMapped={false} />
+    </mesh>
+  )
 }
 
 class ViewerErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean }> {
@@ -295,7 +275,7 @@ function FirstPersonController({
 }
 
 /**
- * CameraDirector handles camera commands, panning, angle presets, and micro-zoom
+ * CameraDirector handles camera commands, panning, angle presets, and zoom
  */
 function CameraDirector({
   cameraSignal,
@@ -328,20 +308,16 @@ function CameraDirector({
           controls.update()
           break
         }
-        case 'zoomIn': {
-          const dir = new Vector3().subVectors(camera.position, controls.target)
-          if (dir.length() > 0.03) {
-            camera.position.addScaledVector(dir, -0.25)
-            controls.update()
-          }
-          break
-        }
+        case 'zoomIn':
         case 'zoomOut': {
-          const dir = new Vector3().subVectors(camera.position, controls.target)
-          camera.position.addScaledVector(dir, 0.28)
+          const offset = new Vector3().subVectors(camera.position, controls.target)
+          if (type === 'zoomIn' && offset.length() <= 0.03) break
+          const zoomInScale = 0.65
+          offset.multiplyScalar(type === 'zoomIn' ? zoomInScale : 1 / zoomInScale)
+          camera.position.copy(controls.target).add(offset)
           controls.update()
-        }
           break
+        }
         case 'setTarget': {
           const [tx, ty, tz] = payload
           const offset = new Vector3().subVectors(camera.position, controls.target)
@@ -386,6 +362,7 @@ function CameraDirector({
       makeDefault
       enablePan={true}
       screenSpacePanning={true}
+      zoomSpeed={2}
       minDistance={0.01}
       maxDistance={80}
       autoRotate={autoRotate}
@@ -404,8 +381,8 @@ function CameraDirector({
 export function ModelViewer({
   url,
   showGround = true,
-  groundType = 'shadow',
-  groundColor = '#4f627d',
+  groundType = 'image',
+  groundTexture,
   autoRotate = false,
   autoRotateSpeed = 2.0,
   lighting = 'studio',
@@ -426,7 +403,7 @@ export function ModelViewer({
         </Suspense>
       </ViewerErrorBoundary>
 
-      {showGround && <GroundRenderer groundType={groundType} groundColor={groundColor} bottomY={bottomY} autoRotate={autoRotate} />}
+      {showGround && groundType !== 'none' && <GroundImage image={groundTexture} bottomY={bottomY} />}
 
       <CameraDirector
         cameraSignal={cameraSignal}

@@ -3,8 +3,8 @@ import type { GlobalSettings, ShelfViewerSettings } from '../domain/types'
 export const DEFAULT_VIEWER_SETTINGS: Required<ShelfViewerSettings> = {
   backgroundColor: '#141519',
   showGround: true,
-  groundType: 'shadow',
-  groundColor: '#4f627d',
+  groundType: 'image',
+  groundTexture: '',
   autoRotate: false,
   autoRotateSpeed: 2.0,
   lighting: 'studio',
@@ -73,8 +73,8 @@ export function resolveViewerSettings(
   return {
     backgroundColor: shelfSettings?.backgroundColor || fallback.backgroundColor,
     showGround: shelfSettings?.showGround !== undefined ? shelfSettings.showGround : fallback.showGround,
-    groundType: shelfSettings?.groundType || fallback.groundType,
-    groundColor: shelfSettings?.groundColor || fallback.groundColor,
+    groundType: (shelfSettings?.groundType ?? fallback.groundType) === 'none' ? 'none' : 'image',
+    groundTexture: shelfSettings?.groundTexture ?? fallback.groundTexture,
     autoRotate: shelfSettings?.autoRotate !== undefined ? shelfSettings.autoRotate : fallback.autoRotate,
     autoRotateSpeed: shelfSettings?.autoRotateSpeed !== undefined ? shelfSettings.autoRotateSpeed : fallback.autoRotateSpeed,
     lighting: shelfSettings?.lighting || fallback.lighting,

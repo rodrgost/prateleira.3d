@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { disconnectGoogle, trashModelBackup } from './googleDriveService'
+import { disconnectGoogle, getStoredUser, runDriveDeletionWithReconnect, saveStoredUser, trashModelBackup } from './googleDriveService'
 
 vi.mock('../../storage/db', () => ({ shelfDatabase: {} }))
 vi.mock('../../storage/localModelFolder', () => ({}))
@@ -10,9 +10,11 @@ describe('trashModelBackup', () => {
     vi.stubGlobal('window', {})
     vi.stubGlobal('localStorage', {
       getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => storage.set(key, value),
       removeItem: (key: string) => storage.delete(key),
     })
     disconnectGoogle()
+    storage.set('prateleira_gdrive_client_id', 'test-client')
     storage.set('prateleira_gdrive_access_token', 'test-token')
     storage.set('prateleira_gdrive_token_expires', String(Date.now() + 60000))
   })
@@ -55,7 +57,65 @@ describe('trashModelBackup', () => {
     await expect(trashModelBackup('chair')).rejects.toThrow('Reconecte')
     expect(fetchMock).not.toHaveBeenCalled()
   })
+
+  it('opens the connection immediately for an expired session and continues deletion once connected', async () => {
+    localStorage.removeItem('prateleira_gdrive_access_token')
+    saveStoredUser({ email: 'owner@example.test' })
+    const popup = mockGooglePopup((config) => {
+      expect(config.login_hint).toBe('owner@example.test')
+      config.callback({ access_token: 'renewed-token' })
+    })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ email: 'owner@example.test' })))
+    const remove = vi.fn().mockResolvedValue(true)
+    const onReconnect = vi.fn()
+
+    const deletion = runDriveDeletionWithReconnect(remove, onReconnect)
+    expect(popup).toHaveBeenCalledTimes(1)
+    expect(remove).not.toHaveBeenCalled()
+    await expect(deletion).resolves.toBe(true)
+    expect(remove).toHaveBeenCalledTimes(1)
+    expect(onReconnect).toHaveBeenCalledTimes(1)
+  })
+
+  it('attempts reconnection only once after a Drive authentication error', async () => {
+    saveStoredUser({ email: 'owner@example.test' })
+    const popup = mockGooglePopup((config) => config.callback({ access_token: 'renewed-token' }))
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(Response.json({ email: 'owner@example.test' }))
+      .mockResolvedValueOnce(new Response(null, { status: 401 })))
+    const remove = vi.fn(() => trashModelBackup('chair'))
+
+    await expect(runDriveDeletionWithReconnect(remove, vi.fn())).rejects.toThrow('sessão do Google Drive expirou')
+    expect(remove).toHaveBeenCalledTimes(2)
+    expect(popup).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the deletion pending when the popup is blocked or the account is different', async () => {
+    localStorage.removeItem('prateleira_gdrive_access_token')
+    saveStoredUser({ email: 'owner@example.test' })
+    const remove = vi.fn()
+
+    mockGooglePopup((config) => config.error_callback?.({ type: 'popup_failed_to_open' }))
+    await expect(runDriveDeletionWithReconnect(remove, vi.fn())).rejects.toThrow('bloqueou a janela')
+    mockGooglePopup((config) => config.callback({ access_token: 'other-token' }))
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ email: 'other@example.test' })))
+    await expect(runDriveDeletionWithReconnect(remove, vi.fn())).rejects.toThrow('mesma conta')
+
+    expect(remove).not.toHaveBeenCalled()
+    expect(getStoredUser()?.email).toBe('owner@example.test')
+  })
 })
+
+type GoogleTokenClientConfig = Parameters<NonNullable<Window['google']>['accounts']['oauth2']['initTokenClient']>[0]
+
+function mockGooglePopup(open: (config: GoogleTokenClientConfig) => void) {
+  const popup = vi.fn(open)
+  vi.stubGlobal('window', { google: { accounts: { oauth2: {
+    initTokenClient: (config: GoogleTokenClientConfig) => ({ requestAccessToken: () => popup(config) }),
+  } } } })
+  return popup
+}
 
 function mockDrive(failOnceFor?: string) {
   let manifest = {
