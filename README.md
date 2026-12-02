@@ -8,9 +8,9 @@ Aplicação web para organizar uma coleção de modelos 3D, visualizá-los em pr
 
 | Área | Implementação encontrada |
 | --- | --- |
-| Biblioteca | Importação múltipla por seletor ou arrastar e soltar, miniaturas renderizadas localmente, prateleiras, ordenação manual, busca por nome ou tag registrada e modos vitrine e compacto. |
+| Biblioteca | Importação múltipla por seletor ou arrastar e soltar, miniaturas renderizadas localmente, prateleiras, ordenação manual, busca por nome ou tag registrada e modos vitrine e compacto. Na grade normal, o nome e a opção de renomear aparecem ao passar o mouse ou focar um controle do cartão, permanecendo visíveis durante a edição. No modo compacto, os cartões ocultam nome, pasta e botão de tela cheia; clicar na miniatura abre o modelo. |
 | Pasta local | Em Configurações globais → Armazenamento Local, é possível escolher uma pasta do computador para receber cópias dos arquivos disponíveis na biblioteca. |
-| Visualização | Inspeção individual com controles de câmera, enquadramento automático, base quadrada sob o modelo e ajustes de fundo e iluminação. A base usa madeira clara, madeira arranhada ou imagem personalizada, aplicada uma vez. A imagem pode ser definida globalmente, por prateleira ou durante a inspeção. Apresentação sequencial dos modelos de uma prateleira. |
+| Visualização | Inspeção individual com controles de câmera, enquadramento automático, base quadrada sob o modelo e ajustes de fundo e iluminação. O painel de ambiente por pasta usa controles compactos em uma, duas ou quatro colunas conforme o espaço disponível. A base usa madeira clara, madeira arranhada ou imagem personalizada, aplicada uma vez. A imagem pode ser definida globalmente, por prateleira ou durante a inspeção. Apresentação sequencial dos modelos de uma prateleira. |
 | Editor 3D | Composição com modelos da biblioteca, transformação, agrupamento, duplicação e exportação em GLB, com opção de adicionar o resultado à coleção. A cena em edição fica no estado da página e é descartada ao sair do editor. |
 | Google Drive | Backup manual de modelos, miniaturas, prateleiras e preferências. A restauração completa baixa os modelos. A leve carrega metadados e capas, com download sob demanda no visualizador. A exclusão individual com o Drive conectado também remove o modelo do catálogo remoto e envia seus arquivos de backup para a lixeira. |
 | Geração por IA | Hi3D, Meshy e Tripo geram um GLB com textura a partir de imagem de até 20 MB, com credenciais nas configurações e escolha do serviço no gerador. O resultado é importado na prateleira escolhida no gerador. |
@@ -69,11 +69,29 @@ O gerador web usa rotas `/api/hi3d/`, `/api/meshy/` e `/api/tripo/` atendidas pe
 | P2 | **Restauração leve incompleta no editor.** O visualizador busca o arquivo no Drive quando necessário, mas o editor exige que o Blob já esteja no IndexedDB. Um modelo só na nuvem pode aparecer no seletor do editor e falhar ao ser adicionado. [Visualizador](src/app/App.tsx#L187) · [Editor](src/app/App.tsx#L917) | Reutilizar o download sob demanda no editor. |
 | P2 | **Cache offline desconectado.** O manifesto está ligado ao HTML e o projeto inclui um service worker, mas a função que o registra está sem chamadas no código atual. O carregamento offline da aplicação web precisa ser verificado após ligar o registro. [HTML](index.html) · [Entrada React](src/main.tsx) · [Registro do service worker](src/pwa.ts) | Registrar o service worker e validar o cache do build e sua atualização após uma nova versão. |
 
+## Contraste dos dropdowns
+
+Levantamento de 2 de dezembro de 2026, com base em `0fd0aec` e nas alterações locais de estilos:
+
+| Área | Campos revisados | Quantidade |
+| --- | --- | --- |
+| Barra da biblioteca | Ordenação dos modelos | 1 |
+| Cartões dos modelos | Biblioteca de destino | 1 |
+| Configurações globais | Ordenação padrão e preferência de localização na importação | 2 |
+| Gerador por IA | Serviço, prateleira de destino e rotação | 3 |
+| Editor 3D | Passo da grade com Snap ativo | 1 |
+
+Os oito campos usam cinco variantes de estilo. Antes da correção, apenas a ordenação definia cores para as opções abertas; as demais podiam combinar o texto claro do tema escuro com o fundo claro do menu nativo. O gerador também referenciava `--bg-body`, uma variável inexistente.
+
+O CSS compartilhado agora define fundo opaco e texto para `option` e `optgroup`, informa o `color-scheme` do tema ao navegador e padroniza foco visível e campos desabilitados. O gerador usa `--bg-input`. O seletor do editor mantém sua paleta escura, inclusive quando a biblioteca está no tema claro. O realce de seleção continua sob controle do navegador.
+
+A conferência das cores calculadas no Edge headless cobriu as cinco variantes nos dois temas, com opções normais, selecionadas e desabilitadas: 30 combinações, todas com contraste mínimo de 5,81:1. Também foi conferida a cor final dos dez campos desabilitados. Essa conferência mede os estilos CSS; o popup nativo na aplicação Tauri não foi inspecionado visualmente.
+
 ## Verificação da revisão
 
 | Verificação | Resultado |
 | --- | --- |
-| `npm test` | 25 testes passaram em 8 arquivos. A suíte cobre o salvamento e a remoção das credenciais da Hi3D, a reconexão simulada ao excluir no Google Drive e a compatibilidade das configurações de base. |
+| `npm test` | 38 testes passaram em 9 arquivos. A suíte cobre armazenamento local, geração por IA, credenciais, Google Drive, formatos e disposição das prateleiras. |
 | `npm run build` | Passou com Node 24.12.0 e npm 11.19.0. O Vite avisou que o maior chunk JavaScript tem cerca de 1,56 MB minificado. |
 | Fluxos web | O proxy da Hi3D foi conferido na configuração de desenvolvimento e preview do Vite. O seletor nativo da pasta, a manipulação de modelos e o uso offline seguem pendentes de validação funcional no navegador. |
 | Serviços externos | Os testes da Hi3D usam respostas simuladas para autenticação, envio da imagem, consulta e download. A geração com uma conta Hi3D e os fluxos com uma conta real do Google Drive seguem pendentes de validação. |
