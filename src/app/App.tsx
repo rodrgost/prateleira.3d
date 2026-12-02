@@ -30,7 +30,7 @@ import { generateModelThumbnail } from '../domain/thumbnail'
 import { rotateGlbModel } from '../domain/modelTransform'
 import type { GlobalSettings, ModelAsset, Shelf, ShelfViewerSettings, SortOption } from '../domain/types'
 import { shelfDatabase } from '../storage/db'
-import { copyModelToLocalFolder } from '../storage/localModelFolder'
+import { copyModelToLocalFolder, deleteModelFromLocalFolder } from '../storage/localModelFolder'
 import {
   getStoredGlobalSettings,
   resolveViewerSettings,
@@ -277,7 +277,10 @@ export function App() {
         const updatedShelf = await shelfDatabase.transaction('rw', shelfDatabase.models, shelfDatabase.shelves, async () => {
           const shelf = targetShelf && await shelfDatabase.shelves.get(targetShelf.id)
           model.shelfId = shelf?.id
-          await shelfDatabase.models.put({ ...model, file: processed.blob, thumbnail: thumbnail ?? undefined })
+          await shelfDatabase.models.put({
+            ...model, file: processed.blob, thumbnail: thumbnail ?? undefined,
+            managedLocalPath: processed.wasMoved ? processed.finalPath : undefined,
+          })
           if (!shelf) return
           const updated = { ...shelf, modelIds: [...(shelf.modelIds || []), model.id] }
           await shelfDatabase.shelves.put(updated)
@@ -540,17 +543,20 @@ export function App() {
     if (isProcessing || deletingModelRef.current) return
     const hasDriveAccount = isGoogleConnected() || Boolean(getStoredUser())
     const driveNotice = hasDriveAccount ? ' A cópia no Google Drive, se existir, irá para a lixeira.' : ''
-    if (!window.confirm(`Excluir o modelo “${model.name}”?${driveNotice}`)) return
+    if (!window.confirm(`Excluir o modelo “${model.name}”? A cópia na pasta local configurada também será excluída.${driveNotice}`)) return
     deletingModelRef.current = true
     setIsProcessing(true)
     let removedFromDrive = false
     let reconnectAttempted = false
     const remove = () => runDriveLibraryOperation(async () => {
       const trashed = hasDriveAccount && await trashModelBackup(model.id)
-      await shelfDatabase.transaction('rw', shelfDatabase.models, shelfDatabase.shelves, async () => {
-        await shelfDatabase.models.delete(model.id)
-        await shelfDatabase.shelves.toCollection().filter((shelf) => shelf.modelIds?.includes(model.id))
-          .modify((shelf) => { shelf.modelIds = shelf.modelIds.filter((id) => id !== model.id) })
+      const storedModel = await shelfDatabase.models.get(model.id)
+      await deleteModelFromLocalFolder(storedModel ?? model, async () => {
+        await shelfDatabase.transaction('rw', shelfDatabase.models, shelfDatabase.shelves, async () => {
+          await shelfDatabase.models.delete(model.id)
+          await shelfDatabase.shelves.toCollection().filter((shelf) => shelf.modelIds?.includes(model.id))
+            .modify((shelf) => { shelf.modelIds = shelf.modelIds.filter((id) => id !== model.id) })
+        })
       })
       return trashed
     })

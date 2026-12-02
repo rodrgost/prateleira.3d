@@ -45,8 +45,19 @@ async function storeLocalModel(req, res, name, directory) {
     res.writeHead(403).end()
     return
   }
-  if (req.method !== 'PUT' || !/^[a-zA-Z0-9_-]{1,128}\.(glb|gltf)$/.test(name) || windowsDeviceName.test(name)) {
+  if (!['PUT', 'DELETE'].includes(req.method) || !/^[a-zA-Z0-9_-]{1,128}\.(glb|gltf)$/.test(name) || windowsDeviceName.test(name)) {
     res.writeHead(400).end()
+    return
+  }
+  if (req.method === 'DELETE') {
+    try {
+      // No recursive removal: this endpoint can only remove an individual model.
+      await rm(join(directory, name), { force: true })
+      res.writeHead(204).end()
+    } catch (error) {
+      console.warn('Falha ao excluir modelo da pasta padrão:', error)
+      res.writeHead(500).end()
+    }
     return
   }
   const size = Number(req.headers['content-length'])

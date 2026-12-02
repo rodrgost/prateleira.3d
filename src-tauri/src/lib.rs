@@ -109,6 +109,26 @@ async fn process_import_file(
 }
 
 #[tauri::command]
+async fn delete_system_model_file(app: tauri::AppHandle, file_path: String) -> Result<(), String> {
+    let directory = get_app_models_directory(&app)?
+        .canonicalize()
+        .map_err(|e| e.to_string())?;
+    let path = Path::new(&file_path);
+    let parent = path.parent().ok_or("Caminho de modelo inválido")?
+        .canonicalize()
+        .map_err(|e| e.to_string())?;
+    let extension = path.extension().and_then(|ext| ext.to_str()).unwrap_or("").to_ascii_lowercase();
+    if parent != directory || !matches!(extension.as_str(), "glb" | "gltf") {
+        return Err("O arquivo não pertence à pasta de modelos do aplicativo".into());
+    }
+    match fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(format!("Erro ao excluir cópia local: {}", error)),
+    }
+}
+
+#[tauri::command]
 async fn save_bytes_to_system_folder(
     app: tauri::AppHandle,
     file_name: String,
@@ -191,7 +211,8 @@ pub fn run() {
             get_system_models_dir,
             open_system_models_dir,
             process_import_file,
-            save_bytes_to_system_folder
+            save_bytes_to_system_folder,
+            delete_system_model_file
         ])
         .run(tauri::generate_context!())
         .expect("error while building tauri application");
