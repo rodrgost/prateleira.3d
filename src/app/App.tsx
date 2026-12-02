@@ -67,7 +67,7 @@ export function App() {
   const [activePage, setActivePage] = useState<'library' | 'editor'>('library')
   const [globalSettings, setGlobalSettings] = useState<GlobalSettings>(() => getStoredGlobalSettings())
   const [showGlobalSettingsModal, setShowGlobalSettingsModal] = useState(false)
-  const [settingsInitialTab, setSettingsInitialTab] = useState<'viewer' | 'appearance' | 'storage' | 'gdrive'>('viewer')
+  const [settingsInitialTab, setSettingsInitialTab] = useState<'viewer' | 'appearance' | 'storage' | 'gdrive' | 'ai'>('viewer')
   const [showAiGeneratorModal, setShowAiGeneratorModal] = useState(false)
   const [showImportLocationModal, setShowImportLocationModal] = useState(false)
   const [pendingImportItems, setPendingImportItems] = useState<SelectedImportItem[]>([])
@@ -1069,7 +1069,7 @@ export function App() {
                   className="ai-generator-trigger-btn"
                   onClick={() => setShowAiGeneratorModal(true)}
                   disabled={isProcessing}
-                  title="Gerar modelo 3D a partir de imagem com a Hi3D"
+                  title="Gerar modelo 3D a partir de imagem com Hi3D, Meshy ou Tripo"
                 >
                   <Sparkles size={16} />
                   <span>Gerar com IA</span>
@@ -1490,6 +1490,11 @@ export function App() {
       {/* AI 3D Generator Modal */}
       {showAiGeneratorModal && (
         <AiModelGeneratorModal
+          onOpenSettings={() => {
+            setShowAiGeneratorModal(false)
+            setSettingsInitialTab('ai')
+            setShowGlobalSettingsModal(true)
+          }}
           onClose={() => setShowAiGeneratorModal(false)}
           shelves={shelves}
           activeShelfId={activeShelfId}

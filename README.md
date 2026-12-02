@@ -2,7 +2,7 @@
 
 Aplicação web para organizar uma coleção de modelos 3D, visualizá-los em prateleiras e montar novas cenas com os modelos da biblioteca.
 
-**Última revisão:** 1 de dezembro de 2026 · base `c5f7444` com a migração do gerador para Hi3D.
+**Última revisão:** 2 de dezembro de 2026 · geração com Hi3D, Meshy e Tripo e credenciais nas configurações.
 
 ## Funcionalidades
 
@@ -13,7 +13,7 @@ Aplicação web para organizar uma coleção de modelos 3D, visualizá-los em pr
 | Visualização | Inspeção individual com controles de câmera, enquadramento automático, base quadrada sob o modelo e ajustes de fundo e iluminação. A base usa madeira clara, madeira arranhada ou imagem personalizada, aplicada uma vez. A imagem pode ser definida globalmente, por prateleira ou durante a inspeção. Apresentação sequencial dos modelos de uma prateleira. |
 | Editor 3D | Composição com modelos da biblioteca, transformação, agrupamento, duplicação e exportação em GLB, com opção de adicionar o resultado à coleção. A cena em edição fica no estado da página e é descartada ao sair do editor. |
 | Google Drive | Backup manual de modelos, miniaturas, prateleiras e preferências. A restauração completa baixa os modelos. A leve carrega metadados e capas, com download sob demanda no visualizador. A exclusão individual com o Drive conectado também remove o modelo do catálogo remoto e envia seus arquivos de backup para a lixeira. |
-| Geração por IA | A Hi3D gera um GLB com textura a partir de uma imagem PNG, JPG ou WebP de até 20 MB. O resultado é importado na prateleira escolhida no gerador. |
+| Geração por IA | Hi3D, Meshy e Tripo geram um GLB com textura a partir de imagem de até 20 MB, com credenciais nas configurações e escolha do serviço no gerador. O resultado é importado na prateleira escolhida no gerador. |
 
 ## Execução web
 
@@ -34,11 +34,15 @@ Para habilitar o Google Drive, copie [`.env.example`](.env.example) para `.env` 
 
 O repositório contém [configuração para Railway](railway.json), com `npm run build` na etapa de build e `vite preview` para servir o resultado.
 
-## Geração com a Hi3D
+## Geração com IA
 
-Crie um par **Access Key** e **Secret Key** no console da Hi3D. Insira as duas chaves no gerador, selecione a imagem e escolha a prateleira de destino. **Salvar neste navegador** guarda as duas chaves no armazenamento local dessa origem e as preenche nas próximas vezes. **Esquecer credenciais** remove as chaves salvas. Cada nova geração consome créditos da conta Hi3D. Se a consulta ou o download falhar após o envio, use **Retomar consulta** no mesmo formulário para consultar a tarefa já criada. [Console Hi3D](https://platform.hi3d.ai/console/resource/index) · [Autenticação](https://docs.hi3d.ai/en/api/api-reference/) · [Imagem para 3D](https://docs.hi3d.ai/en/api/api-reference/list/create-task)
+Em **Configurações Globais → Geração com IA**, cadastre e salve separadamente as credenciais dos serviços desejados: **Access Key + Secret Key** para Hi3D ou **API Key** para Meshy e Tripo. As chaves da Hi3D já salvas continuam disponíveis. Os botões **Salvar credenciais** e **Esquecer credenciais** de cada serviço têm efeito imediato, independente do botão geral Salvar Alterações. As chaves ficam no armazenamento local dessa origem, sem criptografia.
 
-O gerador web usa rotas `/api/hi3d/` atendidas pelo Vite em desenvolvimento e no servidor de preview usado pelo Railway. Uma hospedagem que sirva apenas `dist/` precisa configurar as mesmas rotas. [Configuração do proxy](scripts/hi3d-proxy.mjs)
+Em **Gerar com IA**, selecione **Hi3D**, **Meshy** ou **Tripo**, envie a imagem e escolha a prateleira de destino. Hi3D e Meshy aceitam PNG, JPG e WebP; o upload da Tripo aceita PNG e JPG. O limite é 20 MB. Cada nova geração consome créditos do serviço selecionado. Se a consulta ou o download falhar após o envio, use **Retomar consulta** no mesmo formulário para consultar a tarefa já criada. O provedor fica bloqueado enquanto existir uma tarefa nesse formulário.
+
+Referências: [Console Hi3D](https://platform.hi3d.ai/console/resource/index) · [Meshy Image to 3D](https://docs.meshy.ai/en/api/image-to-3d) · [Tripo Image to Model](https://developers.tripo3d.ai/en/docs/generation-image-to-model/standard) · [Upload Tripo](https://developers.tripo3d.ai/en/docs/files)
+
+O gerador web usa rotas `/api/hi3d/`, `/api/meshy/` e `/api/tripo/` atendidas pelo Vite em desenvolvimento e no servidor de preview usado pelo Railway. Uma hospedagem que sirva apenas `dist/` precisa configurar as mesmas rotas. [Configuração do proxy](scripts/hi3d-proxy.mjs)
 
 ## Pasta local e exclusão
 
@@ -52,7 +56,7 @@ O gerador web usa rotas `/api/hi3d/` atendidas pelo Vite em desenvolvimento e no
 
 - **Interface e renderização.** React, TypeScript e Vite. Three.js, React Three Fiber e Drei renderizam as cenas em WebGL. [`App.tsx`](src/app/App.tsx) concentra a navegação, o estado da biblioteca e as operações de importação, movimentação e exportação.
 - **Biblioteca local.** Dexie usa o IndexedDB da origem para guardar modelos, arquivos, miniaturas e prateleiras. O esquema também declara uma tabela de instâncias de cena. As preferências globais ficam no `localStorage`. O vínculo de um modelo usa `shelfId`, e a ordem manual usa a lista `modelIds` da prateleira. [Esquema do banco](src/storage/db.ts) · [Preferências](src/storage/settingsStorage.ts)
-- **Serviços externos.** O navegador chama o Google Drive para backup e restauração. O token do Drive fica no `localStorage`. A Hi3D recebe a imagem para geração através do proxy do aplicativo. [Serviço do Google Drive](src/features/gdrive/googleDriveService.ts) · [Serviço Hi3D](src/features/generator/hi3dService.ts)
+- **Serviços externos.** O navegador chama o Google Drive para backup e restauração. O token do Drive fica no `localStorage`. O serviço de IA selecionado (Hi3D, Meshy ou Tripo) recebe a imagem para geração através do proxy do aplicativo. [Serviço do Google Drive](src/features/gdrive/googleDriveService.ts) · [Serviço Hi3D](src/features/generator/hi3dService.ts)
 
 ## Achados priorizados
 
@@ -60,7 +64,7 @@ O gerador web usa rotas `/api/hi3d/` atendidas pelo Vite em desenvolvimento e no
 | --- | --- | --- |
 | P1 | **Exportação JSON sem arquivos 3D.** A ação anunciada como backup serializa registros com `JSON.stringify`, que produz objetos vazios para os campos `Blob`. O JSON leva os metadados, mas não permite recuperar os modelos ou miniaturas. [Exportação do catálogo](src/app/App.tsx#L691) | Ajustar o rótulo para exportação de catálogo ou implementar um pacote com os binários e um fluxo de restauração. |
 | P1 | **Backup do Drive pode conservar uma versão antiga.** O modo incremental e a reutilização de arquivos locais na restauração comparam tamanhos em bytes, o que deixa passar alterações de mesmo tamanho. O manifesto também é atualizado antes do envio dos binários. Se o envio falhar, o manifesto pode referenciar arquivos ausentes ou antigos. [Backup](src/features/gdrive/googleDriveService.ts#L570) · [Restauração](src/features/gdrive/googleDriveService.ts#L764) | Comparar o conteúdo por hash ou versão e publicar o manifesto após concluir o envio dos arquivos. Testar interrupção e retomada. |
-| P1 | **Geração por IA pendente de validação real.** A Hi3D foi integrada para geração a partir de imagem. [Modal](src/features/generator/AiModelGeneratorModal.tsx) · [Consulta de tarefas Hi3D](https://docs.hi3d.ai/en/api/api-reference/list/query-task) | Validar a geração e a importação com uma conta Hi3D autorizada. |
+| P1 | **Geração por IA pendente de validação real.** Hi3D, Meshy e Tripo foram integrados para geração a partir de imagem. [Modal](src/features/generator/AiModelGeneratorModal.tsx) · [Consulta de tarefas Hi3D](https://docs.hi3d.ai/en/api/api-reference/list/query-task) | Validar a geração e a importação com contas autorizadas em cada serviço. |
 | P2 | **glTF com dependências externas.** O seletor aceita `.gltf`, mas o fluxo guarda apenas o arquivo principal e carrega o modelo por uma URL de Blob. Arquivos com referências a `.bin` ou texturas locais podem passar na validação e falhar na miniatura ou no visualizador. O limite de importação é de 250 MiB por arquivo. [Validação](src/domain/fileValidation.ts) · [Miniaturas](src/domain/thumbnail.ts) | Documentar a preferência por GLB ou glTF autocontido e adicionar suporte a arquivos auxiliares caso o formato seja necessário. |
 | P2 | **Restauração leve incompleta no editor.** O visualizador busca o arquivo no Drive quando necessário, mas o editor exige que o Blob já esteja no IndexedDB. Um modelo só na nuvem pode aparecer no seletor do editor e falhar ao ser adicionado. [Visualizador](src/app/App.tsx#L187) · [Editor](src/app/App.tsx#L917) | Reutilizar o download sob demanda no editor. |
 | P2 | **Cache offline desconectado.** O manifesto está ligado ao HTML e o projeto inclui um service worker, mas a função que o registra está sem chamadas no código atual. O carregamento offline da aplicação web precisa ser verificado após ligar o registro. [HTML](index.html) · [Entrada React](src/main.tsx) · [Registro do service worker](src/pwa.ts) | Registrar o service worker e validar o cache do build e sua atualização após uma nova versão. |
