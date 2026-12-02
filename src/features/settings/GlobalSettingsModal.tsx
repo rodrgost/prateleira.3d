@@ -37,6 +37,8 @@ import {
 import { isTauriEnvironment } from '../desktop-pet/desktopPetService'
 
 interface GlobalSettingsModalProps {
+  visible: boolean
+  onDriveActivityChange: (message: string) => void
   settings: GlobalSettings
   storageUsed: string
   isProcessing: boolean
@@ -68,6 +70,8 @@ const LIGHTING_PRESETS: { preset: LightingPreset; label: string }[] = [
 ]
 
 export function GlobalSettingsModal({
+  visible,
+  onDriveActivityChange,
   settings,
   storageUsed,
   isProcessing,
@@ -83,6 +87,15 @@ export function GlobalSettingsModal({
   const [localSettings, setLocalSettings] = useState<GlobalSettings>(settings)
   const [importPref, setImportPref] = useState<'ask' | 'move' | 'keep'>(() => getStoredImportPreference())
   const [systemDir, setSystemDir] = useState<string>('')
+
+  // Reopen with fresh preferences, while keeping ongoing Drive work mounted.
+  useEffect(() => {
+    if (visible) {
+      setActiveTab(initialTab)
+      setLocalSettings(settings)
+      setImportPref(getStoredImportPreference())
+    }
+  }, [visible, initialTab])
 
   useEffect(() => {
     getSystemModelsDirectory().then(setSystemDir)
@@ -123,7 +136,7 @@ export function GlobalSettingsModal({
   const currentLighting = localSettings.viewer.lighting || 'studio'
 
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Configurações Globais">
+    <div className="modal-backdrop" style={visible ? undefined : { display: 'none' }} role="dialog" aria-modal="true" aria-label="Configurações Globais">
       <div className="settings-modal-dialog">
         {/* Header */}
         <div className="settings-modal-header">
@@ -541,12 +554,13 @@ export function GlobalSettingsModal({
 
           {activeTab === 'ai' && <AiCredentialsSettings />}
 
-          {activeTab === 'gdrive' && (
+          <div hidden={activeTab !== 'gdrive'}>
             <GoogleDriveTab
+              onActivityChange={onDriveActivityChange}
               globalSettings={localSettings}
               onDataRestored={onDataRestored}
             />
-          )}
+          </div>
         </div>
 
         {/* Footer */}
