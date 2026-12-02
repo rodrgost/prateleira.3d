@@ -34,11 +34,11 @@ describe('default model folder on the local server', () => {
     return handler
   }
 
-  function put(handler: Middleware, name: string, contents: string, origin = 'http://localhost:5173') {
+  function put(handler: Middleware, name: string, contents: string, origin = 'http://localhost:5173', method = 'PUT') {
     const body = Buffer.from(contents)
     const req = Object.assign(Readable.from([body]), {
       url: '/api/local-models/' + name,
-      method: 'PUT',
+      method,
       headers: {
         host: 'localhost:5173',
         origin,
@@ -72,5 +72,26 @@ describe('default model folder on the local server', () => {
     await expect(put(handler, 'nul.glb', 'model')).resolves.toBe(400)
     await expect(stat(directory)).rejects.toMatchObject({ code: 'ENOENT' })
     expect(middleware('0.0.0.0')).toBeUndefined()
+  })
+
+  it('deletes only the requested model and accepts repeated deletion', async () => {
+    const handler = middleware()!
+    await expect(put(handler, 'missing.glb', '', undefined, 'DELETE')).resolves.toBe(204)
+    await expect(stat(directory)).rejects.toMatchObject({ code: 'ENOENT' })
+    await put(handler, 'chair.glb', 'chair')
+    await put(handler, 'table.glb', 'table')
+    await expect(put(handler, 'chair.glb', '', undefined, 'DELETE')).resolves.toBe(204)
+    await expect(put(handler, 'chair.glb', '', undefined, 'DELETE')).resolves.toBe(204)
+    expect(await readdir(directory)).toEqual(['table.glb'])
+    expect(await readFile(join(directory, 'table.glb'), 'utf8')).toBe('table')
+  })
+
+  it('rejects unsafe deletion requests and leaves the model in place', async () => {
+    const handler = middleware()!
+    await put(handler, 'chair.glb', 'chair')
+    await expect(put(handler, 'chair.glb', '', 'http://other.example', 'DELETE')).resolves.toBe(403)
+    await expect(put(handler, '../chair.glb', '', undefined, 'DELETE')).resolves.toBe(400)
+    await expect(put(handler, 'chair.glb', '', undefined, 'POST')).resolves.toBe(400)
+    expect(await readFile(join(directory, 'chair.glb'), 'utf8')).toBe('chair')
   })
 })

@@ -2,6 +2,7 @@ import Dexie, { type EntityTable } from 'dexie'
 import type { ModelAsset, SceneInstance, Shelf } from '../domain/types'
 
 export interface StoredModel extends ModelAsset {
+  managedLocalPath?: string
   file?: Blob
   thumbnail?: Blob
   driveFileId?: string

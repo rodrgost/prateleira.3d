@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   copyModelToLocalFolder,
+  deleteModelFromLocalFolder,
   getLocalModelFolder,
   selectLocalModelFolder,
   syncLocalModelFolder,
@@ -11,6 +12,7 @@ import type { StoredModel } from './db'
 type FolderRecord = { id: string; handle: FileSystemDirectoryHandle }
 
 const tables = vi.hoisted(() => ({
+  invoke: vi.fn(),
   localFolders: {
     get: vi.fn<() => Promise<FolderRecord | undefined>>(),
     put: vi.fn<(entry: FolderRecord) => Promise<string>>(),
@@ -23,6 +25,7 @@ const tables = vi.hoisted(() => ({
 }))
 
 vi.mock('./db', () => ({ shelfDatabase: tables }))
+vi.mock('@tauri-apps/api/core', () => ({ invoke: tables.invoke }))
 
 describe('local model folder', () => {
   const files = new Map<string, Blob>()
@@ -32,6 +35,9 @@ describe('local model folder', () => {
     queryPermission: vi.fn<() => Promise<PermissionState>>(),
     isSameEntry: vi.fn(),
     getDirectoryHandle: vi.fn(async () => ({
+      removeEntry: async (name: string) => {
+        if (!files.delete(name)) throw new DOMException('Missing file', 'NotFoundError')
+      },
       getFileHandle: async (name: string) => ({
         createWritable: async () => ({
           write: async (contents: Blob) => { files.set(name, contents) },
@@ -114,6 +120,75 @@ describe('local model folder', () => {
     vi.stubGlobal('window', { ...window, location: { hostname: 'prateleira.example' } })
     await copyModelToLocalFolder('existing', { useDefaultFolder: true })
     expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('deletes model copies in both formats and preserves unrelated files', async () => {
+    await syncLocalModelFolder(await selectLocalModelFolder())
+    files.set('existing.gltf', new Blob(['old format']))
+    files.set('other.glb', new Blob(['other model']))
+    await deleteModelFromLocalFolder(model('existing'))
+    expect([...files.keys()]).toEqual(['other.glb'])
+    await expect(deleteModelFromLocalFolder(model('existing'))).resolves.toBeUndefined()
+  })
+
+  it('refuses deletion when the configured folder permission is lost', async () => {
+    await syncLocalModelFolder(await selectLocalModelFolder())
+    chosenFolder.queryPermission.mockResolvedValue('prompt')
+    const removeFromLibrary = vi.fn()
+    await expect(deleteModelFromLocalFolder(model('existing'), removeFromLibrary)).rejects.toThrow('Autorize a pasta local')
+    expect(removeFromLibrary).not.toHaveBeenCalled()
+    expect(files.has('existing.glb')).toBe(true)
+  })
+
+  it('deletes from the default folder even when a selected folder is also configured', async () => {
+    vi.stubGlobal('window', { ...window, location: { hostname: 'localhost' } })
+    const fetchMock = vi.fn(async () => new Response(null, { status: 204 }))
+    vi.stubGlobal('fetch', fetchMock)
+    await syncLocalModelFolder(await selectLocalModelFolder())
+    await deleteModelFromLocalFolder(model('existing'))
+    expect(files.has('existing.glb')).toBe(false)
+    expect(fetchMock).toHaveBeenCalledWith('/api/local-models/existing.glb', { method: 'DELETE' })
+    expect(fetchMock).toHaveBeenCalledWith('/api/local-models/existing.gltf', { method: 'DELETE' })
+  })
+
+  it('reports a default folder deletion failure and does not call the server in production', async () => {
+    vi.stubGlobal('window', { ...window, location: { hostname: 'localhost' } })
+    const fetchMock = vi.fn(async () => new Response(null, { status: 500 }))
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(deleteModelFromLocalFolder(model('existing'))).rejects.toThrow('pasta local padrão')
+    fetchMock.mockClear()
+    vi.stubGlobal('window', { location: { hostname: 'prateleira.example' } })
+    await deleteModelFromLocalFolder(model('existing'))
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('removes the library record only after its local copy is deleted under the folder lock', async () => {
+    await syncLocalModelFolder(await selectLocalModelFolder())
+    let locked = false
+    vi.stubGlobal('navigator', { locks: { request: async (_name: string, action: () => Promise<void>) => {
+      locked = true
+      try { await action() } finally { locked = false }
+    } } })
+    const removeFromLibrary = vi.fn(async () => {
+      expect(locked).toBe(true)
+      expect(files.has('existing.glb')).toBe(false)
+    })
+    await deleteModelFromLocalFolder(model('existing'), removeFromLibrary)
+    expect(removeFromLibrary).toHaveBeenCalledOnce()
+  })
+
+  it('deletes only tracked native copies and retains the record when native deletion fails', async () => {
+    vi.stubGlobal('window', { __TAURI_INTERNALS__: {} })
+    await deleteModelFromLocalFolder(model('existing'))
+    expect(tables.invoke).not.toHaveBeenCalled()
+    const nativeModel = { ...model('existing'), managedLocalPath: 'C:\\Models\\existing.glb' }
+    tables.invoke.mockResolvedValueOnce(undefined)
+    await deleteModelFromLocalFolder(nativeModel)
+    expect(tables.invoke).toHaveBeenCalledWith('delete_system_model_file', { filePath: nativeModel.managedLocalPath })
+    tables.invoke.mockRejectedValueOnce(new Error('Arquivo em uso'))
+    const removeFromLibrary = vi.fn()
+    await expect(deleteModelFromLocalFolder(nativeModel, removeFromLibrary)).rejects.toThrow('Arquivo em uso')
+    expect(removeFromLibrary).not.toHaveBeenCalled()
   })
 })
 

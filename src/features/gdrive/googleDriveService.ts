@@ -909,6 +909,7 @@ export async function restoreAllDataFromDrive(options: {
     if (modelBlob) {
       await shelfDatabase.models.put({
         ...meta,
+        managedLocalPath: existingLocal?.managedLocalPath,
         driveFileId: driveFile?.id || existingLocal?.driveFileId,
         inCloud: false,
         file: modelBlob,
@@ -1033,6 +1034,7 @@ export async function restoreMetadataOnlyFromDrive(options: {
     // Save model metadata with driveFileId and inCloud status
     await shelfDatabase.models.put({
       ...meta,
+      managedLocalPath: existingLocal?.managedLocalPath,
       driveFileId: driveFile?.id || existingLocal?.driveFileId,
       inCloud: !localFileExists,
       file: existingLocal?.file, // Keep local file if already downloaded

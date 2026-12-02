@@ -1,4 +1,5 @@
 import { shelfDatabase, type StoredModel } from './db'
+import { isTauriEnvironment } from '../features/desktop-pet/desktopPetService'
 
 type ModelsDirectory = FileSystemDirectoryHandle & {
   queryPermission(options: { mode: 'readwrite' }): Promise<PermissionState>
@@ -85,6 +86,43 @@ export async function copyModelToLocalFolder(modelId: string, options: { useDefa
     console.warn('Falha ao copiar arquivo para a pasta local de modelos:', error)
     return false
   }
+}
+
+/** Remove only the application's copies, leaving imported source files untouched. */
+export async function deleteModelFromLocalFolder(model: StoredModel, removeFromLibrary?: () => Promise<void>): Promise<void> {
+  await withFolderWriteLock(async () => {
+    const handle = await getLocalModelFolder()
+    if (handle) {
+      if (await handle.queryPermission(writablePermission) !== 'granted') {
+        throw new Error('Autorize a pasta local em Armazenamento Local e tente excluir novamente.')
+      }
+      try {
+        const directory = await handle.getDirectoryHandle(subfolderName)
+        for (const format of ['glb', 'gltf']) {
+          try {
+            await directory.removeEntry(`${model.id}.${format}`)
+          } catch (error) {
+            if (!(error instanceof DOMException && error.name === 'NotFoundError')) throw error
+          }
+        }
+      } catch (error) {
+        if (!(error instanceof DOMException && error.name === 'NotFoundError')) throw error
+      }
+    }
+    // A previous download may have used the default folder before a folder was selected.
+    if (canUseDefaultModelFolder()) {
+      for (const format of ['glb', 'gltf']) {
+        const response = await fetch(`/api/local-models/${encodeURIComponent(model.id)}.${format}`, { method: 'DELETE' })
+        if (response.status !== 204) throw new Error('Não foi possível excluir a cópia na pasta local padrão.')
+      }
+    }
+    if (isTauriEnvironment() && model.managedLocalPath) {
+      const { invoke } = await import('@tauri-apps/api/core')
+      await invoke('delete_system_model_file', { filePath: model.managedLocalPath })
+    }
+    // Keep folder synchronization from recreating the file before the record is removed.
+    await removeFromLibrary?.()
+  })
 }
 
 export async function syncLocalModelFolder(handle: ModelsDirectory): Promise<{ copied: number; failed: number }> {
