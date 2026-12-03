@@ -21,7 +21,8 @@ export function groundTextureFile(source?: string): GroundTextureFile | undefine
 
 export function catalogGroundTextureFiles(settings: GlobalSettings, shelves: Shelf[]): GroundTextureFile[] {
   const files = new Map<string, GroundTextureFile>()
-  for (const source of [settings.viewer.groundTexture, ...shelves.map(shelf => shelf.settings?.groundTexture)]) {
+  for (const source of [settings.viewer.groundTexture, settings.viewer.backgroundImage,
+    ...shelves.flatMap(shelf => [shelf.settings?.groundTexture, shelf.settings?.backgroundImage])]) {
     const file = groundTextureFile(source)
     if (file) files.set(file.name, file)
   }

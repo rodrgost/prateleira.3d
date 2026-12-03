@@ -29,7 +29,7 @@ export async function loadGroundTexture(image?: string) {
   return texture
 }
 
-export async function prepareGroundTexture(file: File): Promise<string> {
+export async function prepareGroundTexture(file: File, maxSize = 768): Promise<string> {
   if (!['image/jpeg', 'image/png', 'image/webp', 'image/avif'].includes(file.type)) {
     throw new Error('Escolha uma imagem JPG, PNG, WebP ou AVIF.')
   }
@@ -38,7 +38,7 @@ export async function prepareGroundTexture(file: File): Promise<string> {
   const image = await createImageBitmap(file)
   try {
     const canvas = document.createElement('canvas')
-    const scale = Math.min(1, 768 / Math.max(image.width, image.height))
+    const scale = Math.min(1, maxSize / Math.max(image.width, image.height))
     canvas.width = Math.max(1, Math.round(image.width * scale))
     canvas.height = Math.max(1, Math.round(image.height * scale))
     const context = canvas.getContext('2d')

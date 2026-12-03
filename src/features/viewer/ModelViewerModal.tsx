@@ -1,3 +1,5 @@
+import { ViewerBackground } from '../../components/ViewerBackground'
+import { BackgroundImageInput } from '../../components/BackgroundImageInput'
 import { SafeCanvas } from '../../components/SafeCanvas'
 import { GroundTextureInput } from '../../components/GroundTextureInput'
 import {
@@ -64,6 +66,8 @@ export function ModelViewerModal({
   const [autoRotate, setAutoRotate] = useState<boolean>(initialSettings.autoRotate ?? false)
   const [autoRotateSpeed, setAutoRotateSpeed] = useState<number>(initialSettings.autoRotateSpeed ?? 2.0)
   const [backgroundColor, setBackgroundColor] = useState<string>(initialSettings.backgroundColor || '#111215')
+  const [backgroundBlur, setBackgroundBlur] = useState(initialSettings.backgroundBlur ?? false)
+  const [backgroundImage, setBackgroundImage] = useState(initialSettings.backgroundImage)
   const [wireframe, setWireframe] = useState<boolean>(false)
 
   // Camera & Interaction states
@@ -284,7 +288,7 @@ export function ModelViewerModal({
           <SafeCanvas
             camera={{ position: [0, 0.5, 4.2], fov: 42, near: 0.005, far: 1000 }}
           >
-            <color attach="background" args={[backgroundColor]} />
+            <ViewerBackground blurred={backgroundBlur} color={backgroundColor} image={backgroundImage} />
             <ModelViewer
               url={modelUrl}
               showGround={showGround}
@@ -580,6 +584,11 @@ export function ModelViewerModal({
                     </button>
                   ))}
                 </div>
+              </div>
+
+              <div className="viewer-hud-group">
+                <span className="viewer-hud-label">Imagem de fundo</span>
+                <BackgroundImageInput blurred={backgroundBlur} onBlurChange={setBackgroundBlur} image={backgroundImage} onChange={setBackgroundImage} />
               </div>
 
               {/* Ground image */}

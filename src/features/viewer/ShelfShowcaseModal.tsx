@@ -1,3 +1,4 @@
+import { ViewerBackground } from '../../components/ViewerBackground'
 import { SafeCanvas } from '../../components/SafeCanvas'
 import {
   Clock,
@@ -321,7 +322,7 @@ export function ShelfShowcaseModal({
             key={currentModel?.id}
             camera={{ position: [0, 0.5, 4.2], fov: 42, near: 0.005, far: 1000 }}
           >
-            <color attach="background" args={[bgColor]} />
+            <ViewerBackground blurred={viewerSettings.backgroundBlur} color={bgColor} image={viewerSettings.backgroundImage} />
             <ModelViewer
               url={currentModelUrl}
               showGround={viewerSettings.showGround ?? true}

@@ -1,3 +1,4 @@
+import { BackgroundImageInput } from '../../components/BackgroundImageInput'
 import {
   ArrowUpDown,
   Cloud,
@@ -236,6 +237,11 @@ export function GlobalSettingsModal({
                     <span>Personalizada</span>
                   </label>
                 </div>
+              </div>
+
+              <div className="settings-section">
+                <span className="section-title">Imagem de fundo padrão</span>
+                <BackgroundImageInput blurred={localSettings.viewer.backgroundBlur} onBlurChange={(backgroundBlur) => updateViewer({ backgroundBlur })} image={localSettings.viewer.backgroundImage} onChange={(backgroundImage) => updateViewer({ backgroundImage })} />
               </div>
 
               {/* 2. Chão Padrão */}
