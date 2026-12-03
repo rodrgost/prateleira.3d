@@ -1456,6 +1456,13 @@ export function App() {
         </div>
       )}
 
+      <footer className="app-legal-footer">
+        <nav aria-label="Informações legais">
+          <a href="/politica-de-privacidade.html" target="_blank" rel="noopener noreferrer">Política de Privacidade</a>
+          <a href="/termos-de-servico.html" target="_blank" rel="noopener noreferrer">Termos de Serviço</a>
+        </nav>
+      </footer>
+
       {/* Global Settings Modal */}
       {/* Keep operation owners mounted when their dialogs are hidden. */}
         <GlobalSettingsModal

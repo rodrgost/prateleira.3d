@@ -98,6 +98,19 @@ A conferência das cores calculadas no Edge headless cobriu as cinco variantes n
 
 Ao alterar um fluxo web, atualize a descrição da funcionalidade, os achados afetados e os resultados da verificação neste arquivo. Registre a data e o commit usados como referência.
 
+## Páginas legais
+
+Adicionadas em 3 de dezembro de 2026, com base nos fluxos de armazenamento e integrações presentes no checkout:
+
+- Política de Privacidade: `/politica-de-privacidade.html`.
+- Termos de Serviço: `/termos-de-servico.html`.
+
+As páginas são HTML estático em `public/`, com estilos compartilhados em `public/legal.css`, e são copiadas pelo Vite para o build. Podem ser abertas diretamente, sem login ou execução do aplicativo. O rodapé da biblioteca e do editor contém os links, que abrem em uma nova aba para preservar o trabalho em andamento. As páginas incluem navegação entre os documentos, retorno ao aplicativo, layout responsivo e aparência conforme o tema do sistema.
+
+O responsável informado é Rodrigo Soares Teixeira, com contato em `rodrgost@gmail.com`. A política descreve os dados locais, permissões do Google Drive, envio de imagens aos serviços de IA, armazenamento de credenciais e opções de exclusão. Atualize o conteúdo quando esses fluxos ou os dados de contato mudarem.
+
+Validação desta alteração: `npm run build` e os 38 testes existentes passaram; os títulos, dados de contato e destinos dos links internos das duas páginas foram conferidos. O build mantém o aviso de chunk JavaScript acima de 500 kB. A aparência no navegador e em dispositivo físico não foi validada.
+
 ## Licença
 
 Este projeto está disponível para uso educacional e pessoal.
