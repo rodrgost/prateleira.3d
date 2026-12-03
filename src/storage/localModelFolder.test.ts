@@ -144,6 +144,71 @@ describe('local model folder', () => {
     expect(await files.get('same.glb')?.text()).toBe('legacy')
   })
 
+  it('copies binary files and covers using the same names as Drive, including cloud-only covers', async () => {
+    await selectLocalModelFolder()
+    models.set('existing', { ...models.get('existing')!, thumbnail: new Blob(['cover'], { type: 'image/png' }) })
+    models.set('cloud', { ...models.get('cloud')!, thumbnail: new Blob(['cloud cover'], { type: 'image/png' }) })
+    await copyModelToLocalFolder('existing')
+    await copyModelToLocalFolder('cloud')
+    expect(await modelFiles.get('existing.glb')?.text()).toBe('existing bytes')
+    expect(await modelFiles.get('existing.thumb.png')?.text()).toBe('cover')
+    expect(await modelFiles.get('cloud.thumb.png')?.text()).toBe('cloud cover')
+    expect(modelFiles.has('cloud.glb')).toBe(false)
+    expect(files.has('existing.thumb.png')).toBe(false)
+  })
+
+  it('updates regenerated covers even when the size stays the same and skips unchanged image writes', async () => {
+    await selectLocalModelFolder()
+    models.set('existing', { ...models.get('existing')!, thumbnail: new Blob(['old']) })
+    await saveLocalCatalog()
+    const directorySpy = chosenFolder.getDirectoryHandle
+    const write = vi.fn()
+    directorySpy.mockImplementation(async name => {
+      const source = directory(name === 'models' ? modelFiles : legacyFiles)
+      const original = source.getFileHandle
+      source.getFileHandle = async (fileName, options) => {
+        if (options?.create) write(fileName)
+        return original(fileName, options)
+      }
+      return source
+    })
+    try {
+      await saveLocalCatalog()
+      expect(write).not.toHaveBeenCalled()
+      models.set('existing', { ...models.get('existing')!, thumbnail: new Blob(['new']) })
+      await saveLocalCatalog()
+      expect(write).toHaveBeenCalledWith('existing.thumb.png')
+      expect(await modelFiles.get('existing.thumb.png')?.text()).toBe('new')
+    } finally {
+      directorySpy.mockImplementation(async name => {
+        if (name === 'models') return directory(modelFiles)
+        if (!legacyFiles.size) throw new DOMException('Missing folder', 'NotFoundError')
+        return directory(legacyFiles)
+      })
+    }
+  })
+
+  it('recovers covers for models with and without binaries while preserving current browser covers', async () => {
+    modelFiles.set('existing.thumb.png', new Blob(['disk cover']))
+    modelFiles.set('cloud.thumb.png', new Blob(['cloud cover']))
+    modelFiles.set('orphan.thumb.png', new Blob(['unrelated cover']))
+    models.set('existing', { ...models.get('existing')!, thumbnail: new Blob(['current edit']) })
+    await syncLocalModelFolder(await selectLocalModelFolder())
+    expect(await models.get('cloud')?.thumbnail?.text()).toBe('cloud cover')
+    expect(models.get('cloud')?.file).toBeUndefined()
+    expect(await models.get('existing')?.thumbnail?.text()).toBe('current edit')
+    expect(await modelFiles.get('existing.thumb.png')?.text()).toBe('current edit')
+    expect(models.has('orphan')).toBe(false)
+  })
+
+  it('does not report a saved catalog if writing a cover fails', async () => {
+    await selectLocalModelFolder()
+    models.set('cloud', { ...models.get('cloud')!, thumbnail: new Blob(['cover']) })
+    chosenFolder.getDirectoryHandle.mockRejectedValueOnce(new Error('Disk full'))
+    await expect(saveLocalCatalog()).rejects.toThrow('Disk full')
+    expect(files.has('config.json')).toBe(false)
+  })
+
   it('restores a library on another URL from existing files without duplicating models', async () => {
     models.clear()
     files.set('downloaded.glb', new Blob(['model from another URL']))
@@ -354,12 +419,33 @@ describe('local model folder', () => {
     expect(tables.invoke).toHaveBeenCalledWith('save_system_catalog', { content: expect.any(String) })
   })
 
+  it('restores and saves desktop covers independently of 3D downloads', async () => {
+    vi.stubGlobal('window', Object.assign(new EventTarget(), { __TAURI_INTERNALS__: {} }))
+    tables.invoke.mockImplementation(async command => {
+      if (command === 'get_local_library_root') return 'C:\\Library'
+      if (command === 'read_local_library') return { catalog: null, files: [{ name: 'cloud.thumb.png', bytes: [1, 2] }] }
+    })
+    await syncNativeLocalFolder()
+    expect(models.get('cloud')?.file).toBeUndefined()
+    expect(models.get('cloud')?.thumbnail?.type).toBe('image/png')
+    expect(models.has('cloud.thumb.png')).toBe(false)
+    expect(tables.invoke).toHaveBeenCalledWith('write_local_model', { fileName: 'cloud.thumb.png', bytes: [1, 2] })
+    tables.invoke.mockClear()
+    await saveLocalCatalog()
+    expect(tables.invoke).toHaveBeenCalledWith('write_local_model', { fileName: 'cloud.thumb.png', bytes: [1, 2] })
+    await deleteModelFromLocalFolder(model('cloud'))
+    expect(tables.invoke).toHaveBeenCalledWith('delete_local_model', { fileName: 'cloud.thumb.png' })
+  })
+
   it('deletes model copies in both formats and preserves unrelated files', async () => {
     await syncLocalModelFolder(await selectLocalModelFolder())
     files.set('existing.gltf', new Blob(['old format']))
     files.set('other.glb', new Blob(['other model']))
+    modelFiles.set('existing.thumb.png', new Blob(['cover']))
+    modelFiles.set('personal.png', new Blob(['unrelated']))
     await deleteModelFromLocalFolder(model('existing'))
     expect([...files.keys()]).toEqual(['config.json', 'other.glb'])
+    expect([...modelFiles.keys()]).toEqual(['personal.png'])
     expect(modelFiles.has('existing.glb')).toBe(false)
     await expect(deleteModelFromLocalFolder(model('existing'))).resolves.toBeUndefined()
   })

@@ -114,7 +114,7 @@ export function LocalModelFolderSettings({ disabled, onDataRestored, onConfigure
     <div className="settings-section">
       <div className="section-title"><FolderOpen size={15} /> Pasta local dos modelos</div>
       <p className="settings-tab-desc">
-        Escolha a pasta raiz da biblioteca: o config.json fica na raiz e os arquivos 3D ficam na subpasta models. A sincronização também lê modelos antigos soltos na raiz ou na subpasta Prateleira 3D.
+        Escolha a pasta raiz da biblioteca: o config.json fica na raiz e os arquivos 3D e suas capas (.thumb.png) ficam na subpasta models. A sincronização também lê modelos antigos soltos na raiz ou na subpasta Prateleira 3D.
         O config.json é atualizado automaticamente com nomes, tags, prateleiras e configurações, no mesmo formato do backup do Drive.
         Ao acessar por outro endereço, selecione a mesma pasta e sincronize para recuperar o catálogo. Edições existentes são preservadas; as configurações são recuperadas quando a biblioteca está vazia.
       </p>
