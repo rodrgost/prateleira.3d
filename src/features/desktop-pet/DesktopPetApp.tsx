@@ -161,13 +161,15 @@ export function DesktopPetApp() {
     try {
       const format = validation.format
       const thumbnail = await generateModelThumbnail(file)
+      const importedAt = new Date().toISOString()
       const newModel: StoredModel = {
         id: `pet-drop-${Date.now()}`,
         name: file.name.replace(/\.(glb|gltf)$/i, ''),
         format,
         sizeBytes: file.size,
         tags: ['pet'],
-        createdAt: new Date().toISOString(),
+        createdAt: importedAt,
+        importedAt,
         file,
         thumbnail: thumbnail ?? undefined,
       }

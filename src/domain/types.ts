@@ -21,6 +21,7 @@ export interface ModelAsset {
   shelfId?: string
   tags: string[]
   createdAt: string
+  importedAt?: string
   thumbnailUrl?: string
   driveFileId?: string
   inCloud?: boolean
@@ -33,7 +34,15 @@ export interface SceneInstance {
   scale: number
 }
 
-export interface Shelf {
+export type LibraryViewMode = 'showcase' | 'compact'
+
+export interface LibraryPreferences {
+  viewMode?: LibraryViewMode
+  sortBy?: SortOption
+  showcaseDurationMs?: number
+}
+
+export interface Shelf extends LibraryPreferences {
   id: string
   name: string
   modelIds: string[]
@@ -53,7 +62,8 @@ export type SortOption =
 
 export interface GlobalSettings {
   theme: 'light' | 'dark'
-  defaultViewMode: 'showcase' | 'compact'
+  defaultViewMode: LibraryViewMode
   defaultSortBy?: SortOption
+  libraryPreferences?: Partial<Record<'all' | 'unassigned', LibraryPreferences>>
   viewer: ShelfViewerSettings
 }

@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { groundTexturePresets, resolveGroundTextureSource } from '../domain/groundTexture'
-import type { GlobalSettings } from '../domain/types'
-import { resolveViewerSettings } from './settingsStorage'
+import type { GlobalSettings, Shelf } from '../domain/types'
+import { getStoredGlobalSettings, resolveLibraryPreferences, resolveViewerSettings, saveStoredGlobalSettings } from './settingsStorage'
 
 const global: GlobalSettings = {
   theme: 'dark',
@@ -26,5 +26,29 @@ describe('ground image viewer settings', () => {
     expect(resolveGroundTextureSource(global.viewer.groundTexture)).toBe(global.viewer.groundTexture)
     expect(resolveViewerSettings({ groundTexture: '' }, global, 'dark').groundTexture).toBe('')
     expect(resolveGroundTextureSource('')).toBe(groundTexturePresets[0].source)
+  })
+})
+
+describe('library preferences', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('loads separate preferences for virtual libraries after reopening the app', () => {
+    const storage = new Map<string, string>()
+    vi.stubGlobal('localStorage', { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value) })
+    vi.stubGlobal('window', {})
+    saveStoredGlobalSettings({ ...global, libraryPreferences: {
+      all: { viewMode: 'compact', sortBy: 'date-desc', showcaseDurationMs: 10000 },
+      unassigned: { viewMode: 'showcase', sortBy: 'size-asc' },
+    } })
+    const restored = getStoredGlobalSettings()
+    expect(resolveLibraryPreferences('all', undefined, restored)).toEqual({ viewMode: 'compact', sortBy: 'date-desc', showcaseDurationMs: 10000 })
+    expect(resolveLibraryPreferences('unassigned', undefined, restored)).toEqual({ viewMode: 'showcase', sortBy: 'size-asc', showcaseDurationMs: 6000 })
+    expect(resolveLibraryPreferences('new-library', undefined, restored).viewMode).toBe('showcase')
+  })
+
+  it('uses global changes only for preferences a library has not overridden', () => {
+    const shelf = { id: 'a', viewMode: 'compact', showcaseDurationMs: -1 } as Shelf
+    expect(resolveLibraryPreferences('a', shelf, { ...global, defaultViewMode: 'showcase', defaultSortBy: 'date-asc' }))
+      .toEqual({ viewMode: 'compact', sortBy: 'date-asc', showcaseDurationMs: 6000 })
   })
 })

@@ -23,6 +23,11 @@ export interface GDriveSyncProgress {
   error?: string
 }
 
+export interface GDriveActivity {
+  message: string
+  dismiss?: () => void
+}
+
 export interface GDriveBackupConfig {
   version: number
   exportedAt: string

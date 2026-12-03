@@ -9,10 +9,12 @@ import {
   selectLocalModelFolder,
   syncLocalModelFolder,
   saveLocalCatalog,
+  saveGroundTextureToLocalFolder,
   watchLocalCatalog,
   unsetLocalModelFolder,
 } from './localModelFolder'
 import type { StoredModel } from './db'
+import { groundTextureFile } from './groundTextureFiles'
 
 type FolderRecord = { id: string; handle: FileSystemDirectoryHandle }
 
@@ -56,7 +58,7 @@ describe('local model folder', () => {
       getFileHandle: async (name: string, options?: { create?: boolean }) => {
         if (!options?.create && !entries.has(name)) throw new DOMException('Missing file', 'NotFoundError')
         return {
-          getFile: async () => new File([entries.get(name)!], name),
+          getFile: async () => new File([entries.get(name)!], name, { lastModified: entries.get(name) instanceof File ? (entries.get(name) as File).lastModified : Date.now() }),
           createWritable: async () => ({
             write: async (contents: Blob) => { entries.set(name, contents) },
             close: async () => undefined,
@@ -112,6 +114,27 @@ describe('local model folder', () => {
     vi.useRealTimers()
     vi.unstubAllGlobals()
     vi.clearAllMocks()
+  })
+
+  it('saves a custom base in the selected local models folder before applying settings', async () => {
+    await selectLocalModelFolder()
+    const image = groundTextureFile('data:image/jpeg;base64,YmFzZQ==')!
+    await saveGroundTextureToLocalFolder(image)
+    expect(await modelFiles.get(image.name)?.text()).toBe('base')
+    chosenFolder.queryPermission.mockResolvedValue('denied')
+    await expect(saveGroundTextureToLocalFolder(image)).rejects.toThrow('Autorize a pasta local')
+  })
+
+  it('copies existing custom bases out of settings when saving the catalog', async () => {
+    const source = 'data:image/jpeg;base64,YmFzZQ=='
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => key === 'prateleira-global-settings'
+        ? JSON.stringify({ theme: 'dark', viewer: { groundTexture: source } }) : null,
+    })
+    await selectLocalModelFolder()
+    await saveLocalCatalog()
+    expect(await modelFiles.get(groundTextureFile(source)!.name)?.text()).toBe('base')
+    expect(JSON.parse(await files.get('config.json')!.text()).globalSettings.viewer.groundTexture).toBe(source)
   })
 
   it('persists the folder and copies both existing and newly saved files', async () => {
@@ -259,6 +282,19 @@ describe('local model folder', () => {
     expect(config.models[0]).toMatchObject({ name: 'Renamed', tags: ['favorite'] })
   })
 
+  it('records the first import time rather than the source file modification date and preserves it on sync', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-03T12:00:00Z'))
+    files.set('new.glb', new File(['binary'], 'new.glb', { lastModified: Date.UTC(2010, 0, 1) }))
+    const handle = await selectLocalModelFolder()
+    await syncLocalModelFolder(handle)
+    expect(models.get('new')).toMatchObject({ createdAt: '2026-12-03T12:00:00.000Z', importedAt: '2026-12-03T12:00:00.000Z' })
+    vi.setSystemTime(new Date('2026-12-05T12:00:00Z'))
+    await syncLocalModelFolder(handle)
+    const catalog = JSON.parse(await files.get('config.json')!.text())
+    expect(catalog.models.find((entry: StoredModel) => entry.id === 'new').importedAt).toBe('2026-12-03T12:00:00.000Z')
+  })
+
   it('automatically saves database and settings changes while protecting an initially empty library', async () => {
     vi.useFakeTimers()
     await selectLocalModelFolder()
@@ -285,13 +321,13 @@ describe('local model folder', () => {
   it('restores metadata, shelves and settings from config.json in an empty library', async () => {
     models.clear()
     const settings = { theme: 'dark', defaultViewMode: 'compact', viewer: { autoRotate: true } }
-    const shelf = { id: 'shelf', name: 'Coleção', modelIds: ['restored'], createdAt: '2026-01-01' }
+    const shelf = { id: 'shelf', name: 'Coleção', modelIds: ['restored'], createdAt: '2026-01-01', viewMode: 'compact', sortBy: 'date-desc', showcaseDurationMs: 10000 }
     files.set('restored.glb', new Blob(['binary model']))
     files.set('config.json', new Blob([JSON.stringify({ version: 1, globalSettings: settings, shelves: [shelf], models: [
-      { ...model('restored'), name: 'Nome original', tags: ['tag'], shelfId: 'shelf' },
+      { ...model('restored'), name: 'Nome original', tags: ['tag'], shelfId: 'shelf', importedAt: '2026-02-01T12:00:00Z' },
     ] })]))
     await expect(syncLocalModelFolder(await selectLocalModelFolder())).resolves.toEqual({ copied: 1, imported: 1, failed: 0 })
-    expect(models.get('restored')).toMatchObject({ name: 'Nome original', tags: ['tag'], shelfId: 'shelf' })
+    expect(models.get('restored')).toMatchObject({ name: 'Nome original', tags: ['tag'], shelfId: 'shelf', importedAt: '2026-02-01T12:00:00Z' })
     expect(await models.get('restored')!.file!.text()).toBe('binary model')
     expect(tables.shelves.put).toHaveBeenCalledWith(shelf)
     expect(localStorage.setItem).toHaveBeenCalledWith('prateleira-global-settings', JSON.stringify(settings))
