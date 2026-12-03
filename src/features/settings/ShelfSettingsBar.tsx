@@ -12,11 +12,12 @@ import {
   Sun,
   X,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { LightingPreset, Shelf, ShelfViewerSettings } from '../../domain/types'
 import { GroundTextureInput } from '../../components/GroundTextureInput'
 
 interface ShelfSettingsBarProps {
+  toolbar?: ReactNode
   shelf: Shelf | undefined
   isAllShelf: boolean
   isProcessing?: boolean
@@ -45,6 +46,7 @@ const LIGHTING_PRESETS: { preset: LightingPreset; label: string }[] = [
 ]
 
 export function ShelfSettingsBar({
+  toolbar,
   shelf,
   isAllShelf,
   isProcessing = false,
@@ -113,6 +115,7 @@ export function ShelfSettingsBar({
             Usar padrão global
           </button>
         )}
+        {toolbar}
       </div>
 
       {isOpen && (
