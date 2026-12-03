@@ -10,7 +10,7 @@ import {
   unsetLocalModelFolder,
 } from '../../storage/localModelFolder'
 
-export function LocalModelFolderSettings({ disabled }: { disabled: boolean }) {
+export function LocalModelFolderSettings({ disabled, onDataRestored }: { disabled: boolean; onDataRestored?: () => Promise<void> }) {
   const supported = supportsLocalModelFolder()
   const [folder, setFolder] = useState<Awaited<ReturnType<typeof getLocalModelFolder>>>()
   const [busy, setBusy] = useState(supported)
@@ -27,10 +27,9 @@ export function LocalModelFolderSettings({ disabled }: { disabled: boolean }) {
   }, [supported])
 
   async function sync(handle: NonNullable<typeof folder>) {
-    const { copied, failed } = await syncLocalModelFolder(handle)
-    setStatus(failed
-      ? `${copied} arquivo(s) copiado(s) e ${failed} com falha. Tente sincronizar novamente.`
-      : `${copied} arquivo(s) copiado(s) para a pasta local.`)
+    const { copied, imported, failed } = await syncLocalModelFolder(handle)
+    await onDataRestored?.()
+    setStatus(`${imported} modelo(s) lido(s) da pasta e ${copied} arquivo(s) copiado(s) para a pasta local.${failed ? ` ${failed} com falha. Tente sincronizar novamente.` : ''}`)
   }
 
   async function chooseFolder() {
@@ -83,7 +82,8 @@ export function LocalModelFolderSettings({ disabled }: { disabled: boolean }) {
     <div className="settings-section">
       <div className="section-title"><FolderOpen size={15} /> Pasta local dos modelos</div>
       <p className="settings-tab-desc">
-        A biblioteca guarda os modelos no navegador e grava cópias na subpasta Prateleira 3D do local escolhido.
+        A sincronização lê os arquivos GLB e GLTF da pasta escolhida e da subpasta Prateleira 3D, e grava cópias dos modelos da biblioteca.
+        Ao acessar por outro endereço, selecione a mesma pasta e autorize o acesso novamente. Arquivos sem cadastro aparecem com o nome do arquivo; prateleiras e configurações não são recuperadas pela pasta.
       </p>
       {supported ? (
         <>
