@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { restoreMetadataOnlyFromDrive, disconnectGoogle, getStoredUser, runDriveDeletionWithReconnect, saveStoredUser, trashModelBackup } from './googleDriveService'
+import { restoreMetadataOnlyFromDrive, disconnectGoogle, getStoredUser, runDriveDeletionWithReconnect, saveStoredUser, trashModelBackup, saveGroundTextureToDrive } from './googleDriveService'
+import { groundTextureFile } from '../../storage/groundTextureFiles'
 
 const local = vi.hoisted(() => ({
   requireFolder: vi.fn(async () => undefined),
@@ -30,9 +31,48 @@ describe('trashModelBackup', () => {
     vi.unstubAllGlobals()
   })
 
+  it('uploads custom base bytes while connected and skips an identical existing image', async () => {
+    vi.stubGlobal('navigator', {})
+    const image = groundTextureFile('data:image/jpeg;base64,YmFzZQ==')!
+    let uploaded = false
+    const upload = vi.fn()
+    vi.stubGlobal('fetch', async (rawUrl: string, options?: RequestInit) => {
+      const url = new URL(rawUrl)
+      const query = url.searchParams.get('q') ?? ''
+      if (query.startsWith("name='Prateleira 3D'")) return Response.json({ files: [{ id: 'root' }] })
+      if (query.startsWith("name='models'")) return Response.json({ files: [{ id: 'models' }] })
+      if (query.startsWith("'models' in parents")) return Response.json({ files: uploaded ? [{ id: 'base', name: image.name, size: image.blob.size }] : [] })
+      if (url.pathname === '/upload/drive/v3/files') {
+        const body = await (options!.body as Blob).text()
+        expect(body).toContain(image.name)
+        expect(body).toContain('image/jpeg')
+        expect(body).toContain('base')
+        upload()
+        uploaded = true
+        return Response.json({ id: 'base', name: image.name })
+      }
+      throw new Error(`Unexpected request: ${url}`)
+    })
+    await expect(saveGroundTextureToDrive(image)).resolves.toBe(true)
+    await expect(saveGroundTextureToDrive(image)).resolves.toBe(true)
+    expect(upload).toHaveBeenCalledOnce()
+  })
+
+  it('leaves custom bases local when Drive is disconnected', async () => {
+    disconnectGoogle()
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(saveGroundTextureToDrive(groundTextureFile('data:image/jpeg;base64,YmFzZQ==')!)).resolves.toBe(false)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
   it('persists the local JSON after a light Drive sync and before reporting completion', async () => {
     saveStoredUser({ email: 'owner@example.test' })
-    const config = { models: [{ id: 'chair', name: 'Cadeira', format: 'glb', tags: [] }], shelves: [{ id: 'shelf', name: 'Sala', modelIds: ['chair'] }] }
+    const config = {
+      models: [{ id: 'chair', name: 'Cadeira', format: 'glb', tags: [], createdAt: '2026-01-01', importedAt: '2026-02-01' }],
+      shelves: [{ id: 'shelf', name: 'Sala', modelIds: ['chair'], viewMode: 'compact', sortBy: 'date-desc', showcaseDurationMs: 15000 }],
+      globalSettings: { theme: 'dark', defaultViewMode: 'showcase', viewer: { autoRotate: true }, libraryPreferences: { all: { viewMode: 'compact' } } },
+    }
     vi.stubGlobal('fetch', async (rawUrl: string) => {
       const url = new URL(rawUrl)
       const query = url.searchParams.get('q') ?? ''
@@ -48,6 +88,9 @@ describe('trashModelBackup', () => {
     await restoreMetadataOnlyFromDrive({ onProgress: progress })
     expect(local.requireFolder).toHaveBeenCalledOnce()
     expect(local.put).toHaveBeenCalledWith(expect.objectContaining({ id: 'chair', inCloud: true, driveFileId: 'binary' }))
+    expect(local.put).toHaveBeenCalledWith(expect.objectContaining({ importedAt: '2026-02-01' }))
+    expect(local.shelves).toHaveBeenCalledWith(config.shelves)
+    expect(JSON.parse(localStorage.getItem('prateleira-global-settings')!)).toEqual(config.globalSettings)
     const persisted = local.put.mock.calls[0] as unknown as [{ thumbnail: Blob }]
     expect(await persisted[0].thumbnail.text()).toBe('cover')
     expect(local.saveCatalog).toHaveBeenCalledOnce()

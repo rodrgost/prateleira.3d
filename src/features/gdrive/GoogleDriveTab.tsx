@@ -10,6 +10,7 @@ import {
   LogOut,
   RefreshCw,
   Sparkles,
+  X,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { GlobalSettings } from '../../domain/types'
@@ -26,10 +27,10 @@ import {
   restoreMetadataOnlyFromDrive,
   runDriveLibraryOperation,
 } from './googleDriveService'
-import type { GDriveSyncProgress, GDriveUser } from './types'
+import type { GDriveActivity, GDriveSyncProgress, GDriveUser } from './types'
 
 interface GoogleDriveTabProps {
-  onActivityChange: (message: string) => void
+  onActivityChange: (activity: GDriveActivity | null) => void
   globalSettings: GlobalSettings
   onDataRestored?: () => Promise<void>
 }
@@ -47,8 +48,16 @@ export function GoogleDriveTab({ globalSettings, onDataRestored, onActivityChang
   const [statusMessage, setStatusMessage] = useState<{ type: 'success' | 'error' | 'info'; text: string } | null>(null)
 
   useEffect(() => {
-    onActivityChange(isProcessing ? progress?.detail || 'Conectando ao Google Drive...' : statusMessage?.text || '')
+    onActivityChange(isProcessing
+      ? { message: progress?.detail || 'Conectando ao Google Drive...' }
+      : statusMessage ? { message: statusMessage.text, dismiss: () => setStatusMessage(null) } : null)
   }, [isProcessing, progress, statusMessage, onActivityChange])
+
+  useEffect(() => {
+    if (isProcessing || !statusMessage || statusMessage.type === 'error') return
+    const timer = setTimeout(() => setStatusMessage(null), 8000)
+    return () => clearTimeout(timer)
+  }, [isProcessing, statusMessage])
 
   useEffect(() => {
     setUser(getStoredUser())
@@ -391,7 +400,7 @@ export function GoogleDriveTab({ globalSettings, onDataRestored, onActivityChang
 
       {/* Status Message Alert */}
       {statusMessage && (
-        <div className={`gdrive-alert-banner ${statusMessage.type}`}>
+        <div className={`gdrive-alert-banner ${statusMessage.type}`} role="status">
           {statusMessage.type === 'success' && <CheckCircle2 size={16} />}
           {statusMessage.type === 'error' && <AlertCircle size={16} />}
           {statusMessage.type === 'info' && <CheckCircle2 size={16} />}
@@ -412,6 +421,9 @@ export function GoogleDriveTab({ globalSettings, onDataRestored, onActivityChang
               </div>
             )}
           </div>
+          <button type="button" className="feedback-close-btn" onClick={() => setStatusMessage(null)} aria-label="Fechar mensagem do Google Drive" title="Fechar mensagem do Google Drive">
+            <X size={16} />
+          </button>
         </div>
       )}
 

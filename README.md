@@ -2,7 +2,7 @@
 
 Aplicação web para organizar uma coleção de modelos 3D, visualizá-los em prateleiras e montar novas cenas com os modelos da biblioteca.
 
-**Última revisão:** 2 de dezembro de 2026 · geração com Hi3D, Meshy e Tripo e credenciais nas configurações.
+**Última revisão:** 3 de dezembro de 2026 · datas de importação e preferências individuais das bibliotecas. Referência: checkout baseado em `bf8224b`, com alterações locais.
 
 ## Funcionalidades
 
@@ -14,6 +14,35 @@ Aplicação web para organizar uma coleção de modelos 3D, visualizá-los em pr
 | Editor 3D | Composição com modelos da biblioteca, transformação, agrupamento, duplicação e exportação em GLB, com opção de adicionar o resultado à coleção. A cena em edição fica no estado da página e é descartada ao sair do editor. |
 | Google Drive | Backup manual de modelos, miniaturas, prateleiras e preferências. A restauração completa baixa os modelos. A leve carrega metadados e capas, com download sob demanda no visualizador. A exclusão individual com o Drive conectado também remove o modelo do catálogo remoto e envia seus arquivos de backup para a lixeira. |
 | Geração por IA | Hi3D, Meshy e Tripo geram um GLB com textura a partir de imagem de até 20 MB, com credenciais nas configurações e escolha do serviço no gerador. O resultado é importado na prateleira escolhida no gerador. |
+
+## Configurações por biblioteca e datas de importação
+
+Levantamento de 3 de dezembro de 2026. As preferências são gravadas no IndexedDB e no `config.json` da pasta local. O backup manual do Drive usa o mesmo catálogo, com restauração dessas preferências. Bibliotecas antigas herdam os padrões globais nos campos que ainda não personalizaram.
+
+| Configuração da biblioteca | Campo no JSON | Comportamento |
+| --- | --- | --- |
+| Nome e criação da biblioteca | `shelves[].name`, `createdAt` | Preservados ao salvar e restaurar. |
+| Modelos e ordem manual | `shelves[].modelIds` | Preservados; escolher outra ordenação não altera a ordem manual. |
+| Visualização detalhada ou compacta | `shelves[].viewMode` | Salva individualmente e aplicada ao abrir a biblioteca. |
+| Ordenação por nome, importação, tamanho ou ordem manual | `shelves[].sortBy` | Salva individualmente e aplicada ao abrir a biblioteca. |
+| Tempo por modelo na apresentação | `shelves[].showcaseDurationMs` | Preserva a escolha de 3, 6, 10 ou 15 segundos. |
+| Cor de fundo, base habilitada e imagem da base | `shelves[].settings.backgroundColor`, `showGround`, `groundType`, `groundTexture` | Preservados, incluindo imagens personalizadas embutidas; herdam os valores globais quando não definidos. |
+| Iluminação, rotação e velocidade | `shelves[].settings.lighting`, `autoRotate`, `autoRotateSpeed` | Preservados, com a mesma herança dos padrões globais. |
+| Quantidade por nível (campo legado, sem controle na biblioteca atual) | `shelves[].itemsPerLevel` | Mantido no catálogo para compatibilidade. |
+
+“Todos os modelos” e “Sem biblioteca” guardam visualização, ordenação e tempo de apresentação separadamente em `globalSettings.libraryPreferences`. O ambiente 3D dessas duas listas continua usando o ambiente global. Tema e padrões gerais continuam em `globalSettings`. Busca, posição da câmera, modelo aberto, pausa da apresentação e abertura dos painéis são estados temporários.
+
+Cada modelo novo recebe `importedAt` em ISO 8601, além de `createdAt`, na importação comum, na geração por IA, na descoberta pela pasta local e na importação pelo pet. A ordenação por importação usa `importedAt`, com `createdAt` como alternativa para catálogos antigos. Sincronizar, restaurar, baixar do Drive ou regenerar miniaturas não redefine a data. Um arquivo descoberto sem metadados recebe a data da primeira importação, em vez da data de modificação do arquivo. Datas antigas ausentes ou inválidas permanecem desconhecidas e têm ordenação estável.
+
+A restauração do Drive aplica também `globalSettings` antes de salvar a cópia local, recuperando as preferências das listas gerais e o ambiente global.
+
+## Avisos do Drive e posição do menu
+
+Correção de 3 de dezembro de 2026, no checkout baseado em `bf8224b`: os avisos de sucesso e informação do Google Drive somem após oito segundos e podem ser fechados tanto nas configurações quanto no aviso sobreposto. Fechar o aviso limpa a mesma mensagem nas duas áreas. Erros permanecem até serem dispensados; operações em andamento continuam exibindo o progresso até terminarem.
+
+O cabeçalho mantém sua altura e o menu lateral ocupa a área disponível da aplicação, com a lista de bibliotecas rolando separadamente dos modelos. Trocar entre bibliotecas extensas, pequenas ou vazias, ou entre os modos compacto e detalhado, não deve deslocar o menu. Em telas pequenas, a navegação horizontal permanece acima da área rolável dos modelos.
+
+Validação desta correção: `npm run build`, 76 testes e `git diff --check` passaram. A tentativa de conferir a interface no navegador foi bloqueada por falta de acesso ao servidor local; a confirmação visual no aplicativo permanece pendente.
 
 ## Execução web
 
@@ -91,7 +120,7 @@ A conferência das cores calculadas no Edge headless cobriu as cinco variantes n
 
 | Verificação | Resultado |
 | --- | --- |
-| `npm test` | 38 testes passaram em 9 arquivos. A suíte cobre armazenamento local, geração por IA, credenciais, Google Drive, formatos e disposição das prateleiras. |
+| `npm test` | 76 testes passaram em 12 arquivos em 3 de dezembro de 2026. Inclui datas de importação, preferências independentes por biblioteca, serialização e recuperação do JSON local e restauração das preferências pelo Drive, além de armazenamento, geração por IA, formatos e disposição das prateleiras. |
 | `npm run build` | Passou com Node 24.12.0 e npm 11.19.0. O Vite avisou que o maior chunk JavaScript tem cerca de 1,56 MB minificado. |
 | Fluxos web | O proxy da Hi3D foi conferido na configuração de desenvolvimento e preview do Vite. O seletor nativo da pasta, a manipulação de modelos e o uso offline seguem pendentes de validação funcional no navegador. |
 | Serviços externos | Os testes da Hi3D usam respostas simuladas para autenticação, envio da imagem, consulta e download. A geração com uma conta Hi3D e os fluxos com uma conta real do Google Drive seguem pendentes de validação. |

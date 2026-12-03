@@ -16,6 +16,8 @@ export interface ShelfShowcaseModalProps {
   shelfName: string
   models: ModelAsset[]
   viewerSettings: ShelfViewerSettings
+  initialDurationMs?: number
+  onDurationChange?: (durationMs: number) => void
   onClose: () => void
 }
 
@@ -30,11 +32,13 @@ export function ShelfShowcaseModal({
   shelfName,
   models,
   viewerSettings,
+  initialDurationMs = 6000,
+  onDurationChange,
   onClose,
 }: ShelfShowcaseModalProps) {
   const [currentIndex, setCurrentIndex] = useState(0)
   const [isPlaying, setIsPlaying] = useState(true)
-  const [durationMs, setDurationMs] = useState(6000)
+  const [durationMs, setDurationMs] = useState(initialDurationMs)
   const [progress, setProgress] = useState(0)
   const [currentModelUrl, setCurrentModelUrl] = useState<string>('')
   const [isLoading, setIsLoading] = useState(true)
@@ -277,6 +281,7 @@ export function ShelfShowcaseModal({
                 className={`showcase-speed-btn ${durationMs === opt.value ? 'active' : ''}`}
                 onClick={() => {
                   setDurationMs(opt.value)
+                  onDurationChange?.(opt.value)
                   setProgress(0)
                   startTimeRef.current = Date.now()
                 }}

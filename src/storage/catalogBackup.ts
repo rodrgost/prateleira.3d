@@ -1,5 +1,6 @@
 import type { GlobalSettings, ModelAsset, Shelf } from '../domain/types'
 import type { GDriveBackupConfig } from '../features/gdrive/types'
+import { getModelImportedAt } from '../domain/modelDates'
 
 /** Shared manifest for Drive and local folders; binary files remain separate. */
 export function createCatalogBackup(models: ModelAsset[], shelves: Shelf[], globalSettings: GlobalSettings): GDriveBackupConfig {
@@ -8,8 +9,10 @@ export function createCatalogBackup(models: ModelAsset[], shelves: Shelf[], glob
     exportedAt: new Date().toISOString(),
     globalSettings,
     shelves,
-    models: models.map(({ id, name, format, sizeBytes, shelfId, tags, createdAt }) => ({
-      id, name, format, sizeBytes, shelfId, tags: tags || [], createdAt,
+    models: models.map((model) => ({
+      id: model.id, name: model.name, format: model.format, sizeBytes: model.sizeBytes,
+      shelfId: model.shelfId, tags: model.tags || [], createdAt: model.createdAt,
+      importedAt: getModelImportedAt(model),
     })),
   }
 }

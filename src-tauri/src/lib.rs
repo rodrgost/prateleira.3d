@@ -50,7 +50,8 @@ fn get_app_models_directory(app: &tauri::AppHandle) -> Result<PathBuf, String> {
 fn is_local_model_asset_name(name: &str) -> bool {
     Path::new(name).file_name().and_then(|part| part.to_str()) == Some(name)
         && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
-        && (name.ends_with(".glb") || name.ends_with(".gltf") || name.ends_with(".thumb.png"))
+        && (name.ends_with(".glb") || name.ends_with(".gltf") || name.ends_with(".thumb.png")
+            || (name.starts_with("ground-") && [".jpg", ".png", ".webp", ".avif"].iter().any(|extension| name.ends_with(*extension))))
 }
 
 #[tauri::command]

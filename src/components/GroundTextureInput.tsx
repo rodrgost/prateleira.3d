@@ -1,9 +1,12 @@
 import { useRef, useState } from 'react'
 import { groundTexturePresets, prepareGroundTexture } from '../domain/groundTexture'
+import { groundTextureFile } from '../storage/groundTextureFiles'
+import { saveGroundTextureToLocalFolder } from '../storage/localModelFolder'
+import { saveGroundTextureToDrive } from '../features/gdrive/googleDriveService'
 
 interface GroundTextureInputProps {
   texture?: string
-  onChange: (image: string) => void
+  onChange: (image: string) => Promise<void> | void
 }
 
 export function GroundTextureInput({ texture, onChange }: GroundTextureInputProps) {
@@ -18,7 +21,16 @@ export function GroundTextureInput({ texture, onChange }: GroundTextureInputProp
     setBusy(true)
     setError('')
     try {
-      onChange(await prepareGroundTexture(file))
+      const source = await prepareGroundTexture(file)
+      const image = groundTextureFile(source)
+      if (!image) throw new Error('Não foi possível preparar a imagem da base.')
+      await saveGroundTextureToLocalFolder(image)
+      await onChange(source)
+      try {
+        await saveGroundTextureToDrive(image)
+      } catch {
+        setError('Imagem salva localmente. Não foi possível enviá-la ao Drive; tente novamente no próximo backup.')
+      }
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Não foi possível carregar a imagem.')
     } finally {

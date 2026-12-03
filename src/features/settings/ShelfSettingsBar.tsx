@@ -21,7 +21,7 @@ interface ShelfSettingsBarProps {
   isAllShelf: boolean
   isProcessing?: boolean
   globalViewerSettings?: ShelfViewerSettings
-  onUpdateSettings: (settings: ShelfViewerSettings) => void
+  onUpdateSettings: (settings: ShelfViewerSettings) => Promise<void> | void
   onResetToGlobal: () => void
   onRegenerateShelfThumbnails?: (currentSettings?: ShelfViewerSettings) => Promise<void> | void
 }
@@ -71,18 +71,15 @@ export function ShelfSettingsBar({
           settings.lighting
       )
 
-  const currentBg = settings.backgroundColor || '#141519'
+  const currentBg = settings.backgroundColor || globalViewerSettings?.backgroundColor || '#141519'
   const groundType = settings.groundType ?? globalViewerSettings?.groundType
   const isGroundActive = (settings.showGround ?? globalViewerSettings?.showGround ?? true) && groundType !== 'none'
-  const isAutoRotate = settings.autoRotate ?? false
-  const currentSpeed = settings.autoRotateSpeed ?? 2.0
-  const currentLighting: LightingPreset = settings.lighting || 'studio'
+  const isAutoRotate = settings.autoRotate ?? globalViewerSettings?.autoRotate ?? false
+  const currentSpeed = settings.autoRotateSpeed ?? globalViewerSettings?.autoRotateSpeed ?? 2.0
+  const currentLighting: LightingPreset = settings.lighting || globalViewerSettings?.lighting || 'studio'
 
   const update = (partial: Partial<ShelfViewerSettings>) => {
-    onUpdateSettings({
-      ...settings,
-      ...partial,
-    })
+    void onUpdateSettings(partial)
   }
 
   return (

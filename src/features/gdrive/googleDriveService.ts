@@ -1,4 +1,6 @@
 import { createCatalogBackup } from '../../storage/catalogBackup'
+import { catalogGroundTextureFiles, type GroundTextureFile } from '../../storage/groundTextureFiles'
+import { saveStoredGlobalSettings } from '../../storage/settingsStorage'
 import type { GlobalSettings, ModelAsset } from '../../domain/types'
 import { shelfDatabase } from '../../storage/db'
 import { copyModelToLocalFolder, requireLocalModelFolder, saveLocalCatalog } from '../../storage/localModelFolder'
@@ -557,6 +559,22 @@ export async function downloadFileJson<T = unknown>(fileId: string, token?: stri
   return await res.json()
 }
 
+/** Upload only with an active session; offline images are included in the next backup. */
+export async function saveGroundTextureToDrive(file: GroundTextureFile): Promise<boolean> {
+  const token = getStoredAccessToken()
+  if (!token) return false
+  await runDriveLibraryOperation(async () => {
+    const { modelsFolder } = await getOrCreateAppFolders(token)
+    const existing = (await listFilesInFolder(modelsFolder.id, token)).find(entry => entry.name === file.name)
+    if (existing && Number(existing.size) === file.blob.size) return
+    await uploadOrUpdateFile({
+      name: file.name, mimeType: file.blob.type, content: file.blob,
+      parentId: modelsFolder.id, existingFileId: existing?.id, token,
+    })
+  })
+  return true
+}
+
 export async function trashModelBackup(modelId: string): Promise<boolean> {
   const token = getStoredAccessToken()
   if (!token) throw new DriveReconnectionRequiredError('Reconecte o Google Drive nas configurações e tente excluir novamente.')
@@ -683,6 +701,16 @@ export async function backupAllDataToDrive(options: {
 
   const existingModelFiles = await listFilesInFolder(modelsFolder.id, token)
   const existingFilesMap = new Map(existingModelFiles.map((f) => [f.name, f]))
+
+  for (const file of catalogGroundTextureFiles(globalSettings, shelves)) {
+    const existing = existingFilesMap.get(file.name)
+    if (!forceAll && existing && Number(existing.size) === file.blob.size) continue
+    onProgress?.({ phase: 'uploading', current: 0, total: storedModels.length, detail: 'Salvando imagem personalizada da base...' })
+    await uploadOrUpdateFile({
+      name: file.name, mimeType: file.blob.type, content: file.blob,
+      parentId: modelsFolder.id, existingFileId: existing?.id, token,
+    })
+  }
 
   let uploadedCount = 0
   let skippedCount = 0
@@ -911,6 +939,7 @@ export async function restoreAllDataFromDrive(options: {
     await shelfDatabase.shelves.bulkPut(backupConfig.shelves)
   }
 
+  if (backupConfig.globalSettings) saveStoredGlobalSettings(backupConfig.globalSettings)
   await saveLocalCatalog()
 
   onProgress?.({
@@ -1038,6 +1067,7 @@ export async function restoreMetadataOnlyFromDrive(options: {
     await shelfDatabase.shelves.bulkPut(backupConfig.shelves)
   }
 
+  if (backupConfig.globalSettings) saveStoredGlobalSettings(backupConfig.globalSettings)
   await saveLocalCatalog()
 
   onProgress?.({

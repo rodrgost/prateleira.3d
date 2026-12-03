@@ -3,6 +3,8 @@ import { isTauriEnvironment } from '../features/desktop-pet/desktopPetService'
 import { liveQuery } from 'dexie'
 import { createCatalogBackup, parseCatalogBackup } from './catalogBackup'
 import { getStoredGlobalSettings, saveStoredGlobalSettings } from './settingsStorage'
+import { catalogGroundTextureFiles, type GroundTextureFile } from './groundTextureFiles'
+import { getModelImportedAt } from '../domain/modelDates'
 
 type ModelsDirectory = FileSystemDirectoryHandle & {
   queryPermission(options: { mode: 'readwrite' }): Promise<PermissionState>
@@ -60,10 +62,12 @@ export async function syncNativeLocalFolder(): Promise<void> {
       if (existing?.file) continue
       const metadata = config?.models.find(model => model.id === id)
       const blob = new Blob([new Uint8Array(file.bytes)])
+      const importedAt = getModelImportedAt(existing) ?? getModelImportedAt(metadata) ?? new Date().toISOString()
       await shelfDatabase.models.put({
         ...metadata, ...existing, id, name: existing?.name ?? metadata?.name ?? id,
         tags: existing?.tags ?? metadata?.tags ?? [],
-        createdAt: existing?.createdAt ?? metadata?.createdAt ?? new Date().toISOString(),
+        createdAt: existing?.createdAt ?? metadata?.createdAt ?? importedAt,
+        importedAt,
         format: file.name.toLowerCase().endsWith('.gltf') ? 'gltf' : 'glb', sizeBytes: blob.size, file: blob,
       })
     }
@@ -82,6 +86,9 @@ export async function syncNativeLocalFolder(): Promise<void> {
         await shelfDatabase.models.put({ ...model, managedLocalPath })
       }
       await writeNativeThumbnail(model)
+    }
+    for (const file of catalogGroundTextureFiles(getStoredGlobalSettings(), await shelfDatabase.shelves.toArray())) {
+      await invoke('write_local_model', { fileName: file.name, bytes: Array.from(new Uint8Array(await file.blob.arrayBuffer())) })
     }
     await invoke('save_system_catalog', { content: await (await catalogBlob()).text() })
   })
@@ -228,6 +235,9 @@ async function catalogBlob(): Promise<Blob> {
 async function writeCatalog(directory: FileSystemDirectoryHandle): Promise<void> {
   const modelsDirectory = await directory.getDirectoryHandle(modelsFolderName, { create: true })
   for (const model of await shelfDatabase.models.toArray()) await writeThumbnail(modelsDirectory, model)
+  for (const file of catalogGroundTextureFiles(getStoredGlobalSettings(), await shelfDatabase.shelves.toArray())) {
+    await writeLocalFile(modelsDirectory, file.name, file.blob)
+  }
   const blob = await catalogBlob()
   const file = await directory.getFileHandle('config.json', { create: true })
   const stream = await file.createWritable()
@@ -251,7 +261,27 @@ export async function saveLocalCatalog(): Promise<void> {
     } else if (isTauriEnvironment() && await getNativeLocalFolder()) {
       const { invoke } = await import('@tauri-apps/api/core')
       for (const model of await shelfDatabase.models.toArray()) await writeNativeThumbnail(model)
+      for (const file of catalogGroundTextureFiles(getStoredGlobalSettings(), await shelfDatabase.shelves.toArray())) {
+        await invoke('write_local_model', { fileName: file.name, bytes: Array.from(new Uint8Array(await file.blob.arrayBuffer())) })
+      }
       await invoke('save_system_catalog', { content: await (await catalogBlob()).text() })
+    }
+  })
+}
+
+/** Save the uploaded base before applying it, even while global settings are a draft. */
+export async function saveGroundTextureToLocalFolder(file: GroundTextureFile): Promise<void> {
+  await requireLocalModelFolder()
+  await withFolderWriteLock(async () => {
+    const handle = await getLocalModelFolder()
+    if (handle) {
+      if (await handle.queryPermission(writablePermission) !== 'granted') {
+        throw new Error('Autorize a pasta local nas configurações para salvar a imagem da base.')
+      }
+      await writeLocalFile(await handle.getDirectoryHandle(modelsFolderName, { create: true }), file.name, file.blob)
+    } else {
+      const { invoke } = await import('@tauri-apps/api/core')
+      await invoke('write_local_model', { fileName: file.name, bytes: Array.from(new Uint8Array(await file.blob.arrayBuffer())) })
     }
   })
 }
@@ -392,13 +422,15 @@ export async function syncLocalModelFolder(handle: ModelsDirectory): Promise<{ c
           // Preserve this URL's edits, metadata, and already downloaded files.
           if (existing?.file) continue
           const file = await (entry as FileSystemFileHandle).getFile()
+          const importedAt = getModelImportedAt(existing) ?? getModelImportedAt(metadata) ?? new Date().toISOString()
           await shelfDatabase.models.put({
             ...metadata,
             ...existing,
             id,
             name: existing?.name ?? metadata?.name ?? id,
             tags: existing?.tags ?? metadata?.tags ?? [],
-            createdAt: existing?.createdAt ?? metadata?.createdAt ?? new Date(file.lastModified).toISOString(),
+            createdAt: existing?.createdAt ?? metadata?.createdAt ?? importedAt,
+            importedAt,
             format,
             sizeBytes: file.size,
             file,

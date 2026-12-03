@@ -26,6 +26,7 @@ import type { GlobalSettings, LightingPreset, ShelfViewerSettings, SortOption } 
 import { GroundTextureInput } from '../../components/GroundTextureInput'
 import { DEFAULT_VIEWER_SETTINGS } from '../../storage/settingsStorage'
 import { GoogleDriveTab } from '../gdrive/GoogleDriveTab'
+import type { GDriveActivity } from '../gdrive/types'
 import { AiCredentialsSettings } from './AiCredentialsSettings'
 import { LocalModelFolderSettings } from './LocalModelFolderSettings'
 import {
@@ -38,7 +39,7 @@ import { isTauriEnvironment } from '../desktop-pet/desktopPetService'
 
 interface GlobalSettingsModalProps {
   visible: boolean
-  onDriveActivityChange: (message: string) => void
+  onDriveActivityChange: (activity: GDriveActivity | null) => void
   settings: GlobalSettings
   storageUsed: string
   isProcessing: boolean
@@ -95,7 +96,7 @@ export function GlobalSettingsModal({
       setLocalSettings(settings)
       setImportPref(getStoredImportPreference())
     }
-  }, [visible, initialTab])
+  }, [visible, initialTab, settings])
 
   useEffect(() => {
     getSystemModelsDirectory().then(setSystemDir)

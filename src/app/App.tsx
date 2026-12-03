@@ -28,12 +28,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { validateModelFile } from '../domain/fileValidation'
 import { generateModelThumbnail } from '../domain/thumbnail'
 import { rotateGlbModel } from '../domain/modelTransform'
-import type { GlobalSettings, ModelAsset, Shelf, ShelfViewerSettings, SortOption } from '../domain/types'
+import type { GlobalSettings, LibraryPreferences, LibraryViewMode, ModelAsset, Shelf, ShelfViewerSettings, SortOption } from '../domain/types'
+import { getModelImportTime } from '../domain/modelDates'
 import { shelfDatabase } from '../storage/db'
+import { createCatalogBackup } from '../storage/catalogBackup'
 import { hasConfiguredLocalFolder, localFolderChangedEvent, copyModelToLocalFolder, deleteModelFromLocalFolder, getLocalStorageSummary, watchLocalCatalog, type LocalStorageSummary } from '../storage/localModelFolder'
 import {
   getStoredGlobalSettings,
   resolveViewerSettings,
+  resolveLibraryPreferences,
   saveStoredGlobalSettings,
 } from '../storage/settingsStorage'
 import { LocalModelFolderSettings } from '../features/settings/LocalModelFolderSettings'
@@ -53,6 +56,7 @@ import {
   trashModelBackup,
 } from '../features/gdrive/googleDriveService'
 import { usePwaInstall } from '../pwa'
+import type { GDriveActivity } from '../features/gdrive/types'
 import { launchDesktopPet, isTauriEnvironment } from '../features/desktop-pet/desktopPetService'
 import { ImportLocationModal } from '../features/import/ImportLocationModal'
 import {
@@ -89,16 +93,16 @@ export function App() {
   const [settingsInitialTab, setSettingsInitialTab] = useState<'viewer' | 'appearance' | 'storage' | 'gdrive' | 'ai'>('viewer')
   const [showAiGeneratorModal, setShowAiGeneratorModal] = useState(false)
   const [generationActivity, setGenerationActivity] = useState('')
-  const [driveActivity, setDriveActivity] = useState('')
+  const [driveActivity, setDriveActivity] = useState<GDriveActivity | null>(null)
   const [showImportLocationModal, setShowImportLocationModal] = useState(false)
   const [pendingImportItems, setPendingImportItems] = useState<SelectedImportItem[]>([])
 
   const [activeShelfId, setActiveShelfId] = useState('all')
   const [query, setQuery] = useState('')
-  const [sortBy, setSortBy] = useState<SortOption>(() => globalSettings.defaultSortBy || 'custom')
-  const [viewMode, setViewMode] = useState<'showcase' | 'compact'>(() => globalSettings.defaultViewMode || 'showcase')
   const [models, setModels] = useState<ModelAsset[]>([])
   const [shelves, setShelves] = useState<Shelf[]>([])
+  const activeShelf = shelves.find((shelf) => shelf.id === activeShelfId)
+  const { viewMode, sortBy } = resolveLibraryPreferences(activeShelfId, activeShelf, globalSettings)
   const [message, setMessage] = useState('')
   const [isProcessing, setIsProcessing] = useState(false)
 
@@ -174,8 +178,6 @@ export function App() {
     const storedGlobal = getStoredGlobalSettings()
     setGlobalSettings(storedGlobal)
     setTheme(storedGlobal.theme || 'dark')
-    setViewMode(storedGlobal.defaultViewMode || 'showcase')
-    setSortBy(storedGlobal.defaultSortBy || 'custom')
     setIsProcessing(false)
   }, [])
 
@@ -300,13 +302,15 @@ export function App() {
           setMessage(validation.message)
           continue
         }
+        const importedAt = new Date().toISOString()
         const model: ModelAsset = {
           id: crypto.randomUUID(),
           name: item.name || processed.name.replace(/\.(glb|gltf)$/i, ''),
           format: validation.format,
           sizeBytes: processed.blob.size,
           tags: [],
-          createdAt: new Date().toISOString(),
+          createdAt: importedAt,
+          importedAt,
         }
         const targetSettings = resolveViewerSettings(targetShelf?.settings, globalSettings, theme)
         const thumbnail = await generateModelThumbnail(processed.blob, targetSettings)
@@ -727,10 +731,14 @@ export function App() {
     const targetShelf = shelves.find((s) => s.id === shelfId)
     if (!targetShelf) return
 
-    const newSettings = { ...targetShelf.settings, ...updates }
-    const updatedShelf = { ...targetShelf, settings: newSettings }
-    await shelfDatabase.shelves.put(updatedShelf)
-    setShelves((current) => current.map((s) => (s.id === shelfId ? updatedShelf : s)))
+    const newSettings = await shelfDatabase.transaction('rw', shelfDatabase.shelves, async () => {
+      const stored = await shelfDatabase.shelves.get(shelfId)
+      if (!stored) return undefined
+      const settings = { ...stored.settings, ...updates }
+      await shelfDatabase.shelves.update(shelfId, { settings })
+      return settings
+    })
+    if (newSettings) setShelves(current => current.map(shelf => shelf.id === shelfId ? { ...shelf, settings: newSettings } : shelf))
   }
 
   async function handleResetShelfSettings(shelfId: string) {
@@ -738,9 +746,8 @@ export function App() {
     const targetShelf = shelves.find((s) => s.id === shelfId)
     if (!targetShelf) return
 
-    const updatedShelf = { ...targetShelf, settings: undefined }
-    await shelfDatabase.shelves.put(updatedShelf)
-    setShelves((current) => current.map((s) => (s.id === shelfId ? updatedShelf : s)))
+    await shelfDatabase.shelves.update(shelfId, { settings: undefined })
+    setShelves(current => current.map(shelf => shelf.id === shelfId ? { ...shelf, settings: undefined } : shelf))
   }
 
   // Global settings save
@@ -748,8 +755,6 @@ export function App() {
     setGlobalSettings(newSettings)
     saveStoredGlobalSettings(newSettings)
     setTheme(newSettings.theme)
-    if (newSettings.defaultSortBy) setSortBy(newSettings.defaultSortBy)
-    if (newSettings.defaultViewMode) setViewMode(newSettings.defaultViewMode)
     setMessage('Configurações salvas.')
   }
 
@@ -757,11 +762,7 @@ export function App() {
   async function handleExportCatalog() {
     try {
       setIsProcessing(true)
-      const data = {
-        models: await shelfDatabase.models.toArray(),
-        shelves: await shelfDatabase.shelves.toArray(),
-        globalSettings,
-      }
+      const data = createCatalogBackup(await shelfDatabase.models.toArray(), await shelfDatabase.shelves.toArray(), globalSettings)
       const jsonStr = JSON.stringify(data, null, 2)
       const blob = new Blob([jsonStr], { type: 'application/json' })
       const url = URL.createObjectURL(blob)
@@ -797,11 +798,30 @@ export function App() {
     }
   }
 
-  function handleViewModeChange(mode: 'showcase' | 'compact') {
-    setViewMode(mode)
-    const updated = { ...globalSettings, defaultViewMode: mode }
-    setGlobalSettings(updated)
-    saveStoredGlobalSettings(updated)
+  async function saveLibraryPreferences(shelfId: string, preferences: LibraryPreferences) {
+    try {
+      if (shelfId === 'all' || shelfId === 'unassigned') {
+        const updated: GlobalSettings = {
+          ...globalSettings,
+          libraryPreferences: {
+            ...globalSettings.libraryPreferences,
+            [shelfId]: { ...globalSettings.libraryPreferences?.[shelfId], ...preferences },
+          },
+        }
+        saveStoredGlobalSettings(updated)
+        setGlobalSettings(updated)
+      } else {
+        if (!await shelfDatabase.shelves.update(shelfId, { ...preferences })) throw new Error('Biblioteca não encontrada.')
+        setShelves(current => current.map(shelf => shelf.id === shelfId ? { ...shelf, ...preferences } : shelf))
+      }
+    } catch (error) {
+      console.error('Erro ao salvar preferências da biblioteca:', error)
+      setMessage('Não foi possível salvar as preferências desta biblioteca.')
+    }
+  }
+
+  function handleViewModeChange(mode: LibraryViewMode) {
+    void saveLibraryPreferences(activeShelfId, { viewMode: mode })
   }
 
   async function handleModelGeneratedAndImport(file: File, shelfId: string, modelName: string) {
@@ -809,8 +829,6 @@ export function App() {
     if (!model) throw new Error('O modelo foi gerado, mas não pôde ser salvo na biblioteca.')
     setActiveShelfId(model.shelfId ?? 'all')
   }
-
-  const activeShelf = shelves.find((shelf) => shelf.id === activeShelfId)
 
   const activeShelfName = activeShelf?.name ?? (activeShelfId === 'all' ? 'Todos os modelos' : 'Sem biblioteca')
 
@@ -858,9 +876,9 @@ export function App() {
       case 'name-desc':
         return sorted.sort((a, b) => b.name.localeCompare(a.name, undefined, { numeric: true, sensitivity: 'base' }))
       case 'date-desc':
-        return sorted.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+        return sorted.sort((a, b) => getModelImportTime(b) - getModelImportTime(a))
       case 'date-asc':
-        return sorted.sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())
+        return sorted.sort((a, b) => getModelImportTime(a) - getModelImportTime(b))
       case 'size-desc':
         return sorted.sort((a, b) => b.sizeBytes - a.sizeBytes)
       case 'size-asc':
@@ -1181,13 +1199,13 @@ export function App() {
                 <select
                   aria-label="Ordenar biblioteca por"
                   value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value as SortOption)}
+                  onChange={(e) => void saveLibraryPreferences(activeShelfId, { sortBy: e.target.value as SortOption })}
                 >
                   <option value="custom">Ordem manual / padrão</option>
                   <option value="name-asc">Nome (A - Z)</option>
                   <option value="name-desc">Nome (Z - A)</option>
-                  <option value="date-desc">Mais recentes primeiro</option>
-                  <option value="date-asc">Mais antigos primeiro</option>
+                  <option value="date-desc">Importados mais recentemente</option>
+                  <option value="date-asc">Importados há mais tempo</option>
                   <option value="size-desc">Tamanho (Maior primeiro)</option>
                   <option value="size-asc">Tamanho (Menor primeiro)</option>
                 </select>
@@ -1196,8 +1214,10 @@ export function App() {
               {models.length > 0 && (
                 <button
                   className="toolbar-action-btn"
-                  title="Regenerar thumbnails verticais em alta resolução"
-                  onClick={() => void regenerateAllThumbnails()}
+                  title={`Regenerar thumbnails em alta resolução: ${activeShelfName}`}
+                  onClick={() => void (activeShelfId === 'all'
+                    ? regenerateAllThumbnails()
+                    : regenerateShelfThumbnails(activeShelfId))}
                   disabled={isProcessing}
                 >
                   <RefreshCw size={14} className={isProcessing ? 'spin' : ''} />
@@ -1587,10 +1607,17 @@ export function App() {
 
       <div className="background-activities" aria-label="Atividades em segundo plano" aria-live="polite">
         {driveActivity && !showGlobalSettingsModal && (
-          <button type="button" className="background-activity" onClick={() => {
-            setSettingsInitialTab('gdrive')
-            setShowGlobalSettingsModal(true)
-          }}><Cloud size={18} /><span>Google Drive: {driveActivity}</span><span>Ver andamento</span></button>
+          <div className="background-activity">
+            <button type="button" className="background-activity-open" onClick={() => {
+              setSettingsInitialTab('gdrive')
+              setShowGlobalSettingsModal(true)
+            }}><Cloud size={18} /><span>Google Drive: {driveActivity.message}</span><span>{driveActivity.dismiss ? 'Ver detalhes' : 'Ver andamento'}</span></button>
+            {driveActivity.dismiss && (
+              <button type="button" className="feedback-close-btn" onClick={driveActivity.dismiss} title="Fechar mensagem do Google Drive" aria-label="Fechar mensagem do Google Drive">
+                <X size={16} />
+              </button>
+            )}
+          </div>
         )}
         {generationActivity && !showAiGeneratorModal && (
           <button type="button" className="background-activity" onClick={() => setShowAiGeneratorModal(true)}>
@@ -1616,6 +1643,8 @@ export function App() {
           shelfName={showcaseShelf.shelfName}
           models={showcaseShelf.models}
           viewerSettings={showcaseShelf.settings}
+          initialDurationMs={resolveLibraryPreferences(showcaseShelf.shelfId, shelves.find(shelf => shelf.id === showcaseShelf.shelfId), globalSettings).showcaseDurationMs}
+          onDurationChange={duration => void saveLibraryPreferences(showcaseShelf.shelfId, { showcaseDurationMs: duration })}
           onClose={() => setShowcaseShelf(null)}
         />
       )}

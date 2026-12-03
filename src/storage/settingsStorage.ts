@@ -1,4 +1,4 @@
-import type { GlobalSettings, ShelfViewerSettings } from '../domain/types'
+import type { GlobalSettings, LibraryPreferences, Shelf, ShelfViewerSettings } from '../domain/types'
 
 export const DEFAULT_VIEWER_SETTINGS: Required<ShelfViewerSettings> = {
   backgroundColor: '#141519',
@@ -29,6 +29,7 @@ export function getStoredGlobalSettings(): GlobalSettings {
         theme: parsed.theme || defaultTheme,
         defaultViewMode: parsed.defaultViewMode || 'showcase',
         defaultSortBy: parsed.defaultSortBy || 'custom',
+        libraryPreferences: parsed.libraryPreferences,
         viewer: {
           ...DEFAULT_VIEWER_SETTINGS,
           ...(parsed.viewer || {}),
@@ -47,6 +48,18 @@ export function getStoredGlobalSettings(): GlobalSettings {
       ...DEFAULT_VIEWER_SETTINGS,
       backgroundColor: defaultTheme === 'dark' ? '#141519' : '#eae5dc',
     },
+  }
+}
+
+/** Resolve without copying defaults into a library that still inherits them. */
+export function resolveLibraryPreferences(shelfId: string, shelf: Shelf | undefined, global: GlobalSettings): Required<LibraryPreferences> {
+  const preferences = shelfId === 'all' || shelfId === 'unassigned'
+    ? global.libraryPreferences?.[shelfId] : shelf
+  return {
+    viewMode: preferences?.viewMode ?? global.defaultViewMode ?? 'showcase',
+    sortBy: preferences?.sortBy ?? global.defaultSortBy ?? 'custom',
+    showcaseDurationMs: [3000, 6000, 10000, 15000].includes(preferences?.showcaseDurationMs ?? 0)
+      ? preferences!.showcaseDurationMs! : 6000,
   }
 }
 
