@@ -91,6 +91,16 @@ describe('default model folder on the local server', () => {
     await expect(put(handler, '', '', 'http://other.example', 'GET')).resolves.toBe(403)
   })
 
+  it('replaces config.json atomically and rejects arbitrary JSON filenames and deletion', async () => {
+    const handler = middleware()!
+    await expect(put(handler, 'config.json', '{"version":1}')).resolves.toBe(204)
+    await expect(put(handler, 'config.json', '{"version":1,"models":[]}')).resolves.toBe(204)
+    expect(await readFile(join(directory, 'config.json'), 'utf8')).toBe('{"version":1,"models":[]}')
+    expect(await readdir(directory)).toEqual(['config.json'])
+    await expect(put(handler, 'other.json', '{}')).resolves.toBe(400)
+    await expect(put(handler, 'config.json', '', undefined, 'DELETE')).resolves.toBe(400)
+  })
+
   it('rejects other origins and unsafe filenames before creating the directory', async () => {
     const handler = middleware()!
     await expect(put(handler, 'chair.glb', 'model', 'http://other.example')).resolves.toBe(403)

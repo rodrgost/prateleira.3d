@@ -82,8 +82,9 @@ export function LocalModelFolderSettings({ disabled, onDataRestored }: { disable
     <div className="settings-section">
       <div className="section-title"><FolderOpen size={15} /> Pasta local dos modelos</div>
       <p className="settings-tab-desc">
-        A sincronização lê os arquivos GLB e GLTF da pasta escolhida e da subpasta Prateleira 3D, e grava cópias dos modelos da biblioteca.
-        Ao acessar por outro endereço, selecione a mesma pasta e autorize o acesso novamente. Arquivos sem cadastro aparecem com o nome do arquivo; prateleiras e configurações não são recuperadas pela pasta.
+        Os modelos e o config.json são gravados diretamente na pasta escolhida, sem criar subpastas. A sincronização também recupera cópias antigas na subpasta Prateleira 3D.
+        O config.json é atualizado automaticamente com nomes, tags, prateleiras e configurações, no mesmo formato do backup do Drive.
+        Ao acessar por outro endereço, selecione a mesma pasta e sincronize para recuperar o catálogo. Edições existentes são preservadas; as configurações são recuperadas quando a biblioteca está vazia.
       </p>
       {supported ? (
         <>

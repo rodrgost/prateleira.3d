@@ -1,5 +1,8 @@
 import { shelfDatabase, type StoredModel } from './db'
 import { isTauriEnvironment } from '../features/desktop-pet/desktopPetService'
+import { liveQuery } from 'dexie'
+import { createCatalogBackup, parseCatalogBackup } from './catalogBackup'
+import { getStoredGlobalSettings, saveStoredGlobalSettings } from './settingsStorage'
 
 type ModelsDirectory = FileSystemDirectoryHandle & {
   queryPermission(options: { mode: 'readwrite' }): Promise<PermissionState>
@@ -20,20 +23,13 @@ export interface LocalStorageSummary {
 export async function getLocalStorageSummary(): Promise<LocalStorageSummary> {
   const handle = await getLocalModelFolder()
   if (handle) {
-    const path = `${handle.name}/${subfolderName}`
+    const path = handle.name
     if (await handle.queryPermission(writablePermission) !== 'granted') {
       return { path, note: 'Autorize a pasta nas configurações para consultar.' }
     }
-    let directory: FileSystemDirectoryHandle
-    try {
-      directory = await handle.getDirectoryHandle(subfolderName)
-    } catch (error) {
-      if (error instanceof DOMException && error.name === 'NotFoundError') return { path, sizeBytes: 0, modelCount: 0 }
-      throw error
-    }
     let sizeBytes = 0
     let modelCount = 0
-    const files = directory as FileSystemDirectoryHandle & { values(): AsyncIterable<FileSystemHandle> }
+    const files = handle
     for await (const entry of files.values()) {
       if (entry.kind !== 'file') continue
       const file = await (entry as FileSystemFileHandle).getFile()
@@ -105,12 +101,82 @@ async function writeModel(directory: FileSystemDirectoryHandle, model: StoredMod
   }
 }
 
-async function modelsDirectory(handle: FileSystemDirectoryHandle, create = true): Promise<FileSystemDirectoryHandle> {
-  return handle.name === subfolderName ? handle : handle.getDirectoryHandle(subfolderName, { create })
+/** New writes use the selected folder. Read older nested copies without creating folders. */
+async function modelSources(handle: FileSystemDirectoryHandle): Promise<FileSystemDirectoryHandle[]> {
+  try {
+    return [handle, await handle.getDirectoryHandle(subfolderName, { create: false })]
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'NotFoundError') return [handle]
+    throw error
+  }
 }
 
 async function withFolderWriteLock<T>(write: () => Promise<T>): Promise<T> {
   return navigator.locks ? await navigator.locks.request('prateleira-model-folder', write) : write()
+}
+
+async function catalogBlob(): Promise<Blob> {
+  const [models, shelves] = await Promise.all([shelfDatabase.models.toArray(), shelfDatabase.shelves.toArray()])
+  return new Blob([JSON.stringify(createCatalogBackup(models, shelves, getStoredGlobalSettings()), null, 2)], { type: 'application/json' })
+}
+
+async function writeCatalog(directory: FileSystemDirectoryHandle): Promise<void> {
+  const blob = await catalogBlob()
+  const file = await directory.getFileHandle('config.json', { create: true })
+  const stream = await file.createWritable()
+  try {
+    await stream.write(blob)
+    await stream.close()
+  } catch (error) {
+    await stream.abort().catch(() => undefined)
+    throw error
+  }
+}
+
+export async function saveLocalCatalog(): Promise<void> {
+  await withFolderWriteLock(async () => {
+    const handle = await getLocalModelFolder()
+    if (handle) {
+      if (await handle.queryPermission(writablePermission) !== 'granted') {
+        throw new Error('Autorize a pasta local nas configurações para atualizar o config.json.')
+      }
+      await writeCatalog(handle)
+    } else if (isTauriEnvironment()) {
+      const { invoke } = await import('@tauri-apps/api/core')
+      await invoke('save_system_catalog', { content: await (await catalogBlob()).text() })
+    } else if (canUseDefaultModelFolder()) {
+      const response = await fetch('/api/local-models/config.json', {
+        method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: await catalogBlob(),
+      })
+      if (response.status !== 204) throw new Error('Não foi possível atualizar o config.json da pasta local.')
+    }
+  })
+}
+
+/** Observe persisted data, including changes made by the editor and Drive downloads. */
+export function watchLocalCatalog(onError: (error: unknown) => void): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let initial = true
+  const schedule = () => {
+    clearTimeout(timer)
+    timer = setTimeout(() => { void saveLocalCatalog().catch(onError) }, 200)
+  }
+  const subscription = liveQuery(async () => ({
+    models: await shelfDatabase.models.toArray(), shelves: await shelfDatabase.shelves.toArray(),
+  })).subscribe({
+    next: ({ models, shelves }) => {
+      // A fresh browser must not replace an existing folder's backup with an empty catalog.
+      if (!initial || models.length || shelves.length) schedule()
+      initial = false
+    },
+    error: onError,
+  })
+  window.addEventListener('prateleira-settings-saved', schedule)
+  return () => {
+    clearTimeout(timer)
+    subscription.unsubscribe()
+    window.removeEventListener('prateleira-settings-saved', schedule)
+  }
 }
 
 export async function copyModelToLocalFolder(modelId: string, options: { useDefaultFolder?: boolean } = {}): Promise<boolean> {
@@ -132,8 +198,7 @@ export async function copyModelToLocalFolder(modelId: string, options: { useDefa
         return response.status === 204
       }
       if (await handle.queryPermission(writablePermission) !== 'granted') return false
-      const directory = await modelsDirectory(handle)
-      await writeModel(directory, model, model.file)
+      await writeModel(handle, model, model.file)
       return true
     })
   } catch (error) {
@@ -150,8 +215,7 @@ export async function deleteModelFromLocalFolder(model: StoredModel, removeFromL
       if (await handle.queryPermission(writablePermission) !== 'granted') {
         throw new Error('Autorize a pasta local em Armazenamento Local e tente excluir novamente.')
       }
-      try {
-        const directory = await modelsDirectory(handle, false)
+      for (const directory of await modelSources(handle)) {
         for (const format of ['glb', 'gltf']) {
           try {
             await directory.removeEntry(`${model.id}.${format}`)
@@ -159,8 +223,6 @@ export async function deleteModelFromLocalFolder(model: StoredModel, removeFromL
             if (!(error instanceof DOMException && error.name === 'NotFoundError')) throw error
           }
         }
-      } catch (error) {
-        if (!(error instanceof DOMException && error.name === 'NotFoundError')) throw error
       }
     }
     // A previous download may have used the default folder before a folder was selected.
@@ -185,12 +247,31 @@ export async function syncLocalModelFolder(handle: ModelsDirectory): Promise<{ c
     if (!linked || !await linked.isSameEntry(handle)) {
       throw new Error('A pasta configurada mudou.')
     }
-    const directory = await modelsDirectory(handle)
+    const directory = handle
+    const sources = await modelSources(handle)
     let copied = 0
     let imported = 0
     let failed = 0
-    // Older downloads were saved directly in the selected folder. Read both layouts.
-    for (const source of directory === handle ? [handle] : [directory, handle]) {
+    // Read before writing anything: a damaged manifest must remain available for recovery.
+    let configFile: File | undefined
+    for (const source of sources) {
+      try {
+        configFile = await (await source.getFileHandle('config.json')).getFile()
+        break
+      } catch (error) {
+        if (!(error instanceof DOMException && error.name === 'NotFoundError')) throw error
+      }
+    }
+    const config = configFile ? parseCatalogBackup(await configFile.text()) : undefined
+    const emptyLibrary = await shelfDatabase.models.count() === 0 && await shelfDatabase.shelves.count() === 0
+    if (config) {
+      for (const shelf of config.shelves) {
+        if (!await shelfDatabase.shelves.get(shelf.id)) await shelfDatabase.shelves.put(shelf)
+      }
+      if (emptyLibrary) saveStoredGlobalSettings(config.globalSettings)
+    }
+    // Read the selected folder first, then any legacy nested copies.
+    for (const source of sources) {
       for await (const entry of source.values()) {
         if (entry.kind !== 'file' || !/\.(glb|gltf)$/i.test(entry.name)) continue
         const format = entry.name.toLowerCase().endsWith('.glb') ? 'glb' : 'gltf'
@@ -198,15 +279,17 @@ export async function syncLocalModelFolder(handle: ModelsDirectory): Promise<{ c
         if (!id) continue
         try {
           const existing = await shelfDatabase.models.get(id)
+          const metadata = config?.models.find(model => model.id === id)
           // Preserve this URL's edits, metadata, and already downloaded files.
           if (existing?.file) continue
           const file = await (entry as FileSystemFileHandle).getFile()
           await shelfDatabase.models.put({
+            ...metadata,
             ...existing,
             id,
-            name: existing?.name ?? id,
-            tags: existing?.tags ?? [],
-            createdAt: existing?.createdAt ?? new Date(file.lastModified).toISOString(),
+            name: existing?.name ?? metadata?.name ?? id,
+            tags: existing?.tags ?? metadata?.tags ?? [],
+            createdAt: existing?.createdAt ?? metadata?.createdAt ?? new Date(file.lastModified).toISOString(),
             format,
             sizeBytes: file.size,
             file,
@@ -214,6 +297,15 @@ export async function syncLocalModelFolder(handle: ModelsDirectory): Promise<{ c
           imported++
         } catch (error) {
           console.warn('Falha ao ler modelo da pasta local:', error)
+          failed++
+        }
+      }
+    }
+    // Do not discard references whose binary files are missing from the backup.
+    if (config) {
+      for (const metadata of config.models) {
+        if (!await shelfDatabase.models.get(metadata.id)) {
+          await shelfDatabase.models.put(metadata)
           failed++
         }
       }
@@ -230,6 +322,7 @@ export async function syncLocalModelFolder(handle: ModelsDirectory): Promise<{ c
         failed++
       }
     }
+    await writeCatalog(directory)
     return { copied, imported, failed }
   })
 }

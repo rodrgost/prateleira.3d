@@ -66,7 +66,7 @@ async function storeLocalModel(req, res, name, directory) {
     }
     return
   }
-  if (!['PUT', 'DELETE'].includes(req.method) || !/^[a-zA-Z0-9_-]{1,128}\.(glb|gltf)$/.test(name) || windowsDeviceName.test(name)) {
+  if (!['PUT', 'DELETE'].includes(req.method) || !(name === 'config.json' && req.method === 'PUT' || /^[a-zA-Z0-9_-]{1,128}\.(glb|gltf)$/.test(name)) || windowsDeviceName.test(name)) {
     res.writeHead(400).end()
     return
   }

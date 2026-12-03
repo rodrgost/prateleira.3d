@@ -47,6 +47,15 @@ async fn get_system_models_storage(app: tauri::AppHandle) -> Result<serde_json::
 }
 
 #[tauri::command]
+async fn save_system_catalog(app: tauri::AppHandle, content: String) -> Result<(), String> {
+    let dir = get_app_models_directory(&app)?;
+    // Use a sibling temporary file so a partial write never replaces the catalog.
+    let temporary = dir.join("config.json.tmp");
+    fs::write(&temporary, content).map_err(|e| e.to_string())?;
+    fs::rename(&temporary, dir.join("config.json")).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn open_system_models_dir(app: tauri::AppHandle) -> Result<(), String> {
     let dir = get_app_models_directory(&app)?;
     #[cfg(target_os = "windows")]
@@ -225,6 +234,7 @@ pub fn run() {
             focus_main_window,
             get_system_models_dir,
             get_system_models_storage,
+            save_system_catalog,
             open_system_models_dir,
             process_import_file,
             save_bytes_to_system_folder,

@@ -30,7 +30,7 @@ import { generateModelThumbnail } from '../domain/thumbnail'
 import { rotateGlbModel } from '../domain/modelTransform'
 import type { GlobalSettings, ModelAsset, Shelf, ShelfViewerSettings, SortOption } from '../domain/types'
 import { shelfDatabase } from '../storage/db'
-import { copyModelToLocalFolder, deleteModelFromLocalFolder, getLocalStorageSummary, type LocalStorageSummary } from '../storage/localModelFolder'
+import { copyModelToLocalFolder, deleteModelFromLocalFolder, getLocalStorageSummary, watchLocalCatalog, type LocalStorageSummary } from '../storage/localModelFolder'
 import {
   getStoredGlobalSettings,
   resolveViewerSettings,
@@ -115,6 +115,11 @@ export function App() {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const thumbnailUrlsRef = useRef<Record<string, string>>({})
   const deletingModelRef = useRef(false)
+
+  useEffect(() => watchLocalCatalog((error) => {
+    console.error('Falha ao salvar catálogo local:', error)
+    setMessage(error instanceof Error ? error.message : 'Não foi possível atualizar o config.json local. Confira a pasta nas configurações.')
+  }), [])
 
   // Theme effect
   useEffect(() => {
