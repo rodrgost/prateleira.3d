@@ -724,6 +724,7 @@ export async function backupAllDataToDrive(options: {
     // Check 3D file (<model.id>.<format>)
     const modelFileName = `${model.id}.${model.format}`
     const existingFile = existingFilesMap.get(modelFileName)
+    let driveFileId = existingFile?.id
 
     // Check if 3D file is already uploaded with the exact same size in bytes
     const modelSizeMatches =
@@ -742,7 +743,7 @@ export async function backupAllDataToDrive(options: {
         detail: `Enviando arquivo 3D (${i + 1}/${totalItems}): ${model.name}`,
       })
 
-      await uploadOrUpdateFile({
+      const uploadedFile = await uploadOrUpdateFile({
         name: modelFileName,
         mimeType: model.format === 'glb' ? 'model/gltf-binary' : 'model/gltf+json',
         content: model.file,
@@ -750,7 +751,12 @@ export async function backupAllDataToDrive(options: {
         existingFileId: existingFile?.id,
         token,
       })
+      driveFileId = uploadedFile.id
       modelFileUploaded = true
+    }
+
+    if (driveFileId && driveFileId !== model.driveFileId) {
+      await shelfDatabase.models.update(model.id, { driveFileId })
     }
 
     // Check thumbnail if exists (<model.id>.thumb.png)

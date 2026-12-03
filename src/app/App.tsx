@@ -25,6 +25,7 @@ import {
   X,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { liveQuery } from 'dexie'
 import { validateModelFile } from '../domain/fileValidation'
 import { generateModelThumbnail } from '../domain/thumbnail'
 import { rotateGlbModel } from '../domain/modelTransform'
@@ -123,6 +124,25 @@ export function App() {
   const [editingShelf, setEditingShelf] = useState<{ id: string; name: string } | null>(null)
   const [localStorageSummary, setLocalStorageSummary] = useState<LocalStorageSummary>({ path: 'Consultando armazenamento…' })
   const [storageUsed, setStorageUsed] = useState('calculando')
+  const [storageStatus, setStorageStatus] = useState({ label: 'Consultando armazenamento…', detail: '' })
+
+  useEffect(() => {
+    const subscription = liveQuery(() => shelfDatabase.models.toArray()).subscribe({
+      next: (storedModels) => {
+        const localCount = storedModels.filter(model => Boolean(model.file || model.managedLocalPath)).length
+        const driveCount = storedModels.filter(model => Boolean(model.driveFileId)).length
+        const label = localCount > 0 && driveCount > 0
+          ? 'Local e Google Drive'
+          : driveCount > 0 ? 'Somente no Google Drive' : 'Somente neste dispositivo'
+        setStorageStatus({
+          label,
+          detail: `${localCount} modelo(s) neste dispositivo; ${driveCount} no Google Drive. Indica onde há arquivos salvos; o backup é manual.`,
+        })
+      },
+      error: () => setStorageStatus({ label: 'Armazenamento indisponível', detail: 'Não foi possível consultar os modelos salvos.' }),
+    })
+    return () => subscription.unsubscribe()
+  }, [])
 
   const [editingModelId, setEditingModelId] = useState<string | null>(null)
   const [editingModelName, setEditingModelName] = useState('')
@@ -954,8 +974,8 @@ export function App() {
           </button>
         </nav>
 
-        <div className="topbar-status">
-          <span className="status-dot" /> somente neste dispositivo
+        <div className="topbar-status" title={storageStatus.detail} role="status">
+          <span className="status-dot" /> {storageStatus.label}
         </div>
 
         <div className="topbar-actions">
@@ -1096,7 +1116,6 @@ export function App() {
           <section className="content">
             <div className="content-head">
               <div className="library-heading">
-                <p className="eyebrow">biblioteca / {activeShelfName.toLowerCase()}</p>
                 <div className="library-title-row">
                   <h1>
                     {activeShelf ? (
@@ -1182,66 +1201,67 @@ export function App() {
               onUpdateSettings={(newViewerSettings) => handleUpdateShelfSettings(activeShelfId, newViewerSettings)}
               onResetToGlobal={() => handleResetShelfSettings(activeShelfId)}
               onRegenerateShelfThumbnails={(settings) => regenerateShelfThumbnails(activeShelfId, settings)}
+              toolbar={
+                <div className="toolbar library-toolbar">
+                  <label className="search-box">
+                    <Search size={16} />
+                    <input
+                      value={query}
+                      onChange={(event) => setQuery(event.target.value)}
+                      placeholder="Buscar modelo por nome ou tag..."
+                    />
+                  </label>
+
+                  <div className="sort-box" title="Ordenar biblioteca">
+                    <ArrowUpDown size={15} />
+                    <select
+                      aria-label="Ordenar biblioteca por"
+                      value={sortBy}
+                      onChange={(e) => void saveLibraryPreferences(activeShelfId, { sortBy: e.target.value as SortOption })}
+                    >
+                      <option value="custom">Ordem manual / padrão</option>
+                      <option value="name-asc">Nome (A - Z)</option>
+                      <option value="name-desc">Nome (Z - A)</option>
+                      <option value="date-desc">Importados mais recentemente</option>
+                      <option value="date-asc">Importados há mais tempo</option>
+                      <option value="size-desc">Tamanho (Maior primeiro)</option>
+                      <option value="size-asc">Tamanho (Menor primeiro)</option>
+                    </select>
+                  </div>
+
+                  {models.length > 0 && (
+                    <button
+                      className="toolbar-action-btn"
+                      title={`Regenerar thumbnails em alta resolução: ${activeShelfName}`}
+                      onClick={() => void (activeShelfId === 'all'
+                        ? regenerateAllThumbnails()
+                        : regenerateShelfThumbnails(activeShelfId))}
+                      disabled={isProcessing}
+                    >
+                      <RefreshCw size={14} className={isProcessing ? 'spin' : ''} />
+                      <span>Atualizar thumbnails</span>
+                    </button>
+                  )}
+
+                  <div className="view-controls">
+                    <button
+                      className={`view-toggle ${viewMode === 'showcase' ? 'active' : ''}`}
+                      onClick={() => handleViewModeChange('showcase')}
+                      title="Visualização Detalhada em Cards (Showcase)"
+                    >
+                      <LayoutGrid size={15} />
+                    </button>
+                    <button
+                      className={`view-toggle ${viewMode === 'compact' ? 'active' : ''}`}
+                      onClick={() => handleViewModeChange('compact')}
+                      title="Visualização Compacta em Grade (Compact Grid)"
+                    >
+                      <Grid3X3 size={15} />
+                    </button>
+                  </div>
+                </div>
+              }
             />
-
-            <div className="toolbar">
-              <label className="search-box">
-                <Search size={16} />
-                <input
-                  value={query}
-                  onChange={(event) => setQuery(event.target.value)}
-                  placeholder="Buscar modelo por nome ou tag..."
-                />
-              </label>
-
-              <div className="sort-box" title="Ordenar biblioteca">
-                <ArrowUpDown size={15} />
-                <select
-                  aria-label="Ordenar biblioteca por"
-                  value={sortBy}
-                  onChange={(e) => void saveLibraryPreferences(activeShelfId, { sortBy: e.target.value as SortOption })}
-                >
-                  <option value="custom">Ordem manual / padrão</option>
-                  <option value="name-asc">Nome (A - Z)</option>
-                  <option value="name-desc">Nome (Z - A)</option>
-                  <option value="date-desc">Importados mais recentemente</option>
-                  <option value="date-asc">Importados há mais tempo</option>
-                  <option value="size-desc">Tamanho (Maior primeiro)</option>
-                  <option value="size-asc">Tamanho (Menor primeiro)</option>
-                </select>
-              </div>
-
-              {models.length > 0 && (
-                <button
-                  className="toolbar-action-btn"
-                  title={`Regenerar thumbnails em alta resolução: ${activeShelfName}`}
-                  onClick={() => void (activeShelfId === 'all'
-                    ? regenerateAllThumbnails()
-                    : regenerateShelfThumbnails(activeShelfId))}
-                  disabled={isProcessing}
-                >
-                  <RefreshCw size={14} className={isProcessing ? 'spin' : ''} />
-                  <span>Atualizar thumbnails</span>
-                </button>
-              )}
-
-              <div className="view-controls">
-                <button
-                  className={`view-toggle ${viewMode === 'showcase' ? 'active' : ''}`}
-                  onClick={() => handleViewModeChange('showcase')}
-                  title="Visualização Detalhada em Cards (Showcase)"
-                >
-                  <LayoutGrid size={15} />
-                </button>
-                <button
-                  className={`view-toggle ${viewMode === 'compact' ? 'active' : ''}`}
-                  onClick={() => handleViewModeChange('compact')}
-                  title="Visualização Compacta em Grade (Compact Grid)"
-                >
-                  <Grid3X3 size={15} />
-                </button>
-              </div>
-            </div>
 
             {message && (
               <div className="feedback">
@@ -1291,81 +1311,6 @@ export function App() {
                   <Plus size={16} /> Adicionar primeiro modelo
                 </button>
                 <span className="file-hint">arraste arquivos para cá ou use o botão acima</span>
-              </div>
-            ) : viewMode === 'compact' ? (
-              <div className="compact-grid" onDragOver={(event) => event.preventDefault()} onDrop={handleDrop}>
-                {visibleModels.map((model) => {
-                  return (
-                    <div
-                      key={model.id}
-                      className="compact-card"
-                      onClick={() => void openModel(model)}
-                      title={`Abrir ${model.name}`}
-                    >
-                      <div className="compact-card-media">
-                        {thumbnailUrls[model.id] ? (
-                          <img src={thumbnailUrls[model.id]} alt={model.name} loading="lazy" />
-                        ) : (
-                          <div className="compact-placeholder">
-                            <Box size={18} />
-                          </div>
-                        )}
-                        {model.inCloud && (
-                          <span
-                            className="compact-cloud-badge"
-                            title="Modelo salvo no Google Drive (o arquivo 3D será baixado ao abrir)"
-                            style={{
-                              position: 'absolute',
-                              top: '4px',
-                              right: '4px',
-                              background: 'rgba(16, 185, 129, 0.85)',
-                              color: '#fff',
-                              borderRadius: '4px',
-                              padding: '2px 4px',
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: '2px',
-                              fontSize: '0.65rem',
-                              fontWeight: 600,
-                              zIndex: 2,
-                            }}
-                          >
-                            <Cloud size={10} />
-                          </span>
-                        )}
-                      </div>
-                      <div className="compact-card-actions" onClick={(e) => e.stopPropagation()}>
-                        {isTauriEnvironment() && (
-                          <button
-                            type="button"
-                            className="compact-action-btn"
-                            title="Destacar fora da janela como Desktop Pet"
-                            onClick={() => void launchDesktopPet(model.id)}
-                          >
-                            <Sparkles size={13} color="#c46843" />
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className="compact-action-btn"
-                          title="Baixar modelo 3D"
-                          onClick={() => void downloadModel(model)}
-                        >
-                          <Download size={13} />
-                        </button>
-                        <button
-                          type="button"
-                          className="compact-action-btn danger"
-                          title="Excluir modelo"
-                          disabled={isProcessing}
-                          onClick={() => void deleteModel(model)}
-                        >
-                          <Trash2 size={13} />
-                        </button>
-                      </div>
-                    </div>
-                  )
-                })}
               </div>
             ) : (
               <div className={`model-grid ${viewMode}`} onDragOver={(event) => event.preventDefault()} onDrop={handleDrop}>
@@ -1456,6 +1401,16 @@ export function App() {
                               }}
                             >
                               <RotateCw size={13} />
+                            </button>
+                            <button
+                              className="thumb-icon-btn"
+                              title="Baixar modelo 3D"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                void downloadModel(model)
+                              }}
+                            >
+                              <Download size={13} />
                             </button>
                             <button
                               className="thumb-icon-btn delete"

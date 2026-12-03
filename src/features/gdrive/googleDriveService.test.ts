@@ -1,13 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { restoreMetadataOnlyFromDrive, disconnectGoogle, getStoredUser, runDriveDeletionWithReconnect, saveStoredUser, trashModelBackup, saveGroundTextureToDrive } from './googleDriveService'
+import { backupAllDataToDrive, restoreMetadataOnlyFromDrive, disconnectGoogle, getStoredUser, runDriveDeletionWithReconnect, saveStoredUser, trashModelBackup, saveGroundTextureToDrive } from './googleDriveService'
 import { groundTextureFile } from '../../storage/groundTextureFiles'
 
 const local = vi.hoisted(() => ({
   requireFolder: vi.fn(async () => undefined),
   saveCatalog: vi.fn(async () => undefined),
+  models: vi.fn(async (): Promise<unknown[]> => []), shelfList: vi.fn(async () => []), update: vi.fn(async () => 1),
   get: vi.fn(async () => undefined), put: vi.fn(async () => undefined), shelves: vi.fn(async () => undefined),
 }))
-vi.mock('../../storage/db', () => ({ shelfDatabase: { models: { get: local.get, put: local.put }, shelves: { bulkPut: local.shelves } } }))
+vi.mock('../../storage/db', () => ({ shelfDatabase: { models: { get: local.get, put: local.put, toArray: local.models, update: local.update }, shelves: { bulkPut: local.shelves, toArray: local.shelfList } } }))
 vi.mock('../../storage/localModelFolder', () => ({ requireLocalModelFolder: local.requireFolder, saveLocalCatalog: local.saveCatalog }))
 
 describe('trashModelBackup', () => {
@@ -29,6 +30,27 @@ describe('trashModelBackup', () => {
   afterEach(() => {
     disconnectGoogle()
     vi.unstubAllGlobals()
+  })
+
+  it.each([false, true])('records the Drive reference after backup (already uploaded: %s)', async (alreadyUploaded) => {
+    saveStoredUser({ email: 'owner@example.test' })
+    const file = new Blob(['model'])
+    local.models.mockResolvedValueOnce([{
+      id: 'chair', name: 'Cadeira', format: 'glb', sizeBytes: file.size,
+      tags: [], createdAt: '2026-01-01', file,
+    }])
+    vi.stubGlobal('fetch', async (rawUrl: string) => {
+      const url = new URL(rawUrl)
+      const query = url.searchParams.get('q') ?? ''
+      if (query.startsWith("name='Prateleira 3D'")) return Response.json({ files: [{ id: 'root' }] })
+      if (query.startsWith("name='models'")) return Response.json({ files: [{ id: 'models' }] })
+      if (query.startsWith("'root' in parents")) return Response.json({ files: [] })
+      if (query.startsWith("'models' in parents")) return Response.json({ files: alreadyUploaded ? [{ id: 'binary', name: 'chair.glb', size: String(file.size) }] : [] })
+      if (url.pathname === '/upload/drive/v3/files') return Response.json({ id: 'binary' })
+      throw new Error(`Unexpected request: ${url}`)
+    })
+    await backupAllDataToDrive({ globalSettings: { theme: 'dark', defaultViewMode: 'showcase', viewer: {} } })
+    expect(local.update).toHaveBeenCalledWith('chair', { driveFileId: 'binary' })
   })
 
   it('uploads custom base bytes while connected and skips an identical existing image', async () => {
