@@ -55,6 +55,10 @@ async function writeModel(directory: FileSystemDirectoryHandle, model: StoredMod
   }
 }
 
+async function modelsDirectory(handle: FileSystemDirectoryHandle, create = true): Promise<FileSystemDirectoryHandle> {
+  return handle.name === subfolderName ? handle : handle.getDirectoryHandle(subfolderName, { create })
+}
+
 async function withFolderWriteLock<T>(write: () => Promise<T>): Promise<T> {
   return navigator.locks ? await navigator.locks.request('prateleira-model-folder', write) : write()
 }
@@ -78,7 +82,7 @@ export async function copyModelToLocalFolder(modelId: string, options: { useDefa
         return response.status === 204
       }
       if (await handle.queryPermission(writablePermission) !== 'granted') return false
-      const directory = await handle.getDirectoryHandle(subfolderName, { create: true })
+      const directory = await modelsDirectory(handle)
       await writeModel(directory, model, model.file)
       return true
     })
@@ -97,7 +101,7 @@ export async function deleteModelFromLocalFolder(model: StoredModel, removeFromL
         throw new Error('Autorize a pasta local em Armazenamento Local e tente excluir novamente.')
       }
       try {
-        const directory = await handle.getDirectoryHandle(subfolderName)
+        const directory = await modelsDirectory(handle, false)
         for (const format of ['glb', 'gltf']) {
           try {
             await directory.removeEntry(`${model.id}.${format}`)
@@ -125,16 +129,46 @@ export async function deleteModelFromLocalFolder(model: StoredModel, removeFromL
   })
 }
 
-export async function syncLocalModelFolder(handle: ModelsDirectory): Promise<{ copied: number; failed: number }> {
+export async function syncLocalModelFolder(handle: ModelsDirectory): Promise<{ copied: number; imported: number; failed: number }> {
   return withFolderWriteLock(async () => {
     const linked = await getLocalModelFolder()
     if (!linked || !await linked.isSameEntry(handle)) {
       throw new Error('A pasta configurada mudou.')
     }
-    const directory = await handle.getDirectoryHandle(subfolderName, { create: true })
-    const ids = await shelfDatabase.models.toCollection().primaryKeys()
+    const directory = await modelsDirectory(handle)
     let copied = 0
+    let imported = 0
     let failed = 0
+    // Older downloads were saved directly in the selected folder. Read both layouts.
+    for (const source of directory === handle ? [handle] : [directory, handle]) {
+      for await (const entry of source.values()) {
+        if (entry.kind !== 'file' || !/\.(glb|gltf)$/i.test(entry.name)) continue
+        const format = entry.name.toLowerCase().endsWith('.glb') ? 'glb' : 'gltf'
+        const id = entry.name.replace(/\.(glb|gltf)$/i, '')
+        if (!id) continue
+        try {
+          const existing = await shelfDatabase.models.get(id)
+          // Preserve this URL's edits, metadata, and already downloaded files.
+          if (existing?.file) continue
+          const file = await (entry as FileSystemFileHandle).getFile()
+          await shelfDatabase.models.put({
+            ...existing,
+            id,
+            name: existing?.name ?? id,
+            tags: existing?.tags ?? [],
+            createdAt: existing?.createdAt ?? new Date(file.lastModified).toISOString(),
+            format,
+            sizeBytes: file.size,
+            file,
+          })
+          imported++
+        } catch (error) {
+          console.warn('Falha ao ler modelo da pasta local:', error)
+          failed++
+        }
+      }
+    }
+    const ids = await shelfDatabase.models.toCollection().primaryKeys()
     for (const id of ids) {
       const model = await shelfDatabase.models.get(id)
       if (!model?.file) continue
@@ -146,6 +180,6 @@ export async function syncLocalModelFolder(handle: ModelsDirectory): Promise<{ c
         failed++
       }
     }
-    return { copied, failed }
+    return { copied, imported, failed }
   })
 }
