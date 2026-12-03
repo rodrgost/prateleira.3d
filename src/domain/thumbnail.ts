@@ -13,6 +13,7 @@ import {
   Vector3,
   WebGLRenderer,
 } from 'three'
+import { fitBackgroundImage, loadBackgroundImage } from './backgroundImage'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import type { ShelfViewerSettings } from './types'
 import { GROUND_OFFSET, GROUND_SIZE, loadGroundTexture } from './groundTexture'
@@ -29,6 +30,7 @@ export async function generateModelThumbnail(
   canvas.width = THUMBNAIL_WIDTH
   canvas.height = THUMBNAIL_HEIGHT
   let renderer: WebGLRenderer | null = null
+  let backgroundTexture: Texture | undefined
   let groundTexture: Texture | undefined
   let ground: Mesh<PlaneGeometry, MeshBasicMaterial> | undefined
 
@@ -52,6 +54,13 @@ export async function generateModelThumbnail(
     const scene = new Scene()
     const bgColor = settings?.backgroundColor || '#141519'
     scene.background = new Color(bgColor)
+    if (settings?.backgroundImage) {
+      backgroundTexture = await loadBackgroundImage(settings.backgroundImage, settings.backgroundBlur).catch(() => undefined)
+      if (backgroundTexture) {
+        fitBackgroundImage(backgroundTexture, THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT)
+        scene.background = backgroundTexture
+      }
+    }
 
     // Lighting setup based on settings
     const lightingPreset = settings?.lighting || 'studio'
@@ -132,6 +141,7 @@ export async function generateModelThumbnail(
     ground?.geometry.dispose()
     ground?.material.dispose()
     groundTexture?.dispose()
+    backgroundTexture?.dispose()
     if (renderer) {
       renderer.dispose()
       renderer.forceContextLoss()

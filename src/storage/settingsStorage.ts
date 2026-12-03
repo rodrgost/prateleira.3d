@@ -2,6 +2,8 @@ import type { GlobalSettings, LibraryPreferences, Shelf, ShelfViewerSettings } f
 
 export const DEFAULT_VIEWER_SETTINGS: Required<ShelfViewerSettings> = {
   backgroundColor: '#141519',
+  backgroundImage: '',
+  backgroundBlur: false,
   showGround: true,
   groundType: 'image',
   groundTexture: '',
@@ -88,6 +90,8 @@ export function resolveViewerSettings(
 
   return {
     backgroundColor: shelfSettings?.backgroundColor || fallback.backgroundColor,
+    backgroundImage: shelfSettings?.backgroundImage ?? fallback.backgroundImage,
+    backgroundBlur: shelfSettings?.backgroundBlur ?? fallback.backgroundBlur,
     showGround: shelfSettings?.showGround !== undefined ? shelfSettings.showGround : fallback.showGround,
     groundType: (shelfSettings?.groundType ?? fallback.groundType) === 'none' ? 'none' : 'image',
     groundTexture: shelfSettings?.groundTexture ?? fallback.groundTexture,

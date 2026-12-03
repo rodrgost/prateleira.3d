@@ -10,6 +10,13 @@ const global: GlobalSettings = {
 }
 
 describe('ground image viewer settings', () => {
+  it('inherits the background while allowing a library to override or remove it', () => {
+    const settings = { ...global, viewer: { backgroundImage: 'global-image' } }
+    expect(resolveViewerSettings({}, settings, 'dark').backgroundImage).toBe('global-image')
+    expect(resolveViewerSettings({ backgroundImage: 'library-image' }, settings, 'dark').backgroundImage).toBe('library-image')
+    expect(resolveViewerSettings({ backgroundImage: '' }, settings, 'dark').backgroundImage).toBe('')
+    expect(resolveViewerSettings({}, global, 'dark').backgroundImage).toBe('')
+  })
   it('uses a ground image for older floor types while preserving a hidden floor', () => {
     expect(resolveViewerSettings(undefined, global, 'dark').groundType).toBe('image')
     expect(resolveViewerSettings({ groundType: 'pedestal' }, global, 'dark').groundType).toBe('image')

@@ -5,6 +5,8 @@ export type LightingPreset = 'studio' | 'dramatic' | 'warm' | 'soft'
 
 export interface ShelfViewerSettings {
   backgroundColor?: string
+  backgroundImage?: string
+  backgroundBlur?: boolean
   showGround?: boolean
   groundType?: GroundType
   groundTexture?: string

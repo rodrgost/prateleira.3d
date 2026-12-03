@@ -4,6 +4,11 @@ import type { GlobalSettings, Shelf } from '../domain/types'
 
 describe('ground texture files', () => {
   const source = 'data:image/jpeg;base64,YmFzZQ=='
+  it('includes backgrounds in backups and deduplicates images shared with bases', () => {
+    const settings: GlobalSettings = { theme: 'dark', defaultViewMode: 'showcase', viewer: { backgroundImage: source, groundTexture: source } }
+    const shelf = { settings: { backgroundImage: 'data:image/png;base64,c2hlbGY=' } } as Shelf
+    expect(catalogGroundTextureFiles(settings, [shelf])).toHaveLength(2)
+  })
   it('preserves image bytes and gives identical images the same filename', async () => {
     const file = groundTextureFile(source)!
     expect(file.name).toMatch(/^ground-[a-f0-9]{16}\.jpg$/)

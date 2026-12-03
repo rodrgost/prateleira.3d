@@ -1,3 +1,4 @@
+import { BackgroundImageInput } from '../../components/BackgroundImageInput'
 import {
   Compass,
   Grid,
@@ -64,7 +65,7 @@ export function ShelfSettingsBar({
   const hasCustomSettings = isAllShelf
     ? false
     : Boolean(
-        settings.backgroundColor ||
+        settings.backgroundBlur !== undefined || settings.backgroundImage !== undefined || settings.backgroundColor ||
           settings.showGround !== undefined ||
           settings.groundType ||
           settings.groundTexture !== undefined ||
@@ -136,124 +137,133 @@ export function ShelfSettingsBar({
           </div>
 
           <div className="shelf-settings-grid">
-            {/* 1. Cor de Fundo */}
-            <div className="settings-block">
-              <label className="settings-label">
-                <Palette size={14} />
-                <span>Cor de Fundo 3D</span>
-              </label>
-              <div className="color-swatches-row">
-                {BG_PRESETS.map((preset) => (
-                  <button
-                    key={preset.color}
-                    type="button"
-                    className={`color-swatch-btn ${currentBg.toLowerCase() === preset.color.toLowerCase() ? 'active' : ''}`}
-                    style={{ backgroundColor: preset.color }}
-                    title={preset.name}
-                    onClick={() => update({ backgroundColor: preset.color })}
-                  />
-                ))}
-                <label className="custom-color-picker" title="Escolher cor personalizada">
-                  <input
-                    type="color"
-                    value={currentBg}
-                    onChange={(e) => update({ backgroundColor: e.target.value })}
-                  />
-                  <span>Personalizada</span>
-                </label>
-              </div>
-            </div>
-
-            {/* 2. Chão e Modelo de Chão */}
-            <div className="settings-block">
-              <div className="settings-header-toggle">
+            <div className="shelf-settings-column">
+              {/* 1. Cor de Fundo */}
+              <div className="settings-block">
                 <label className="settings-label">
-                  <Layers size={14} />
-                  <span>Base do modelo 3D</span>
+                  <Palette size={14} />
+                  <span>Cor de Fundo 3D</span>
                 </label>
-                <button
-                  type="button"
-                  className={`settings-switch ${isGroundActive ? 'on' : 'off'}`}
-                  onClick={() => update({ showGround: !isGroundActive, groundType: 'image' })}
-                >
-                  <span className="switch-knob" />
-                  <span className="switch-text">{isGroundActive ? 'Habilitado' : 'Desabilitado'}</span>
-                </button>
-              </div>
-
-              {isGroundActive && (
-                <GroundTextureInput
-                  texture={settings.groundTexture ?? globalViewerSettings?.groundTexture}
-                  onChange={(groundTexture) => onUpdateSettings({ groundTexture })}
-                />
-              )}
-            </div>
-
-            {/* 4. Iluminação */}
-            <div className="settings-block">
-              <label className="settings-label">
-                <Sun size={14} />
-                <span>Iluminação 3D</span>
-              </label>
-              <div className="lighting-pills">
-                {LIGHTING_PRESETS.map((lp) => (
-                  <button
-                    key={lp.preset}
-                    type="button"
-                    className={`lighting-pill ${currentLighting === lp.preset ? 'active' : ''}`}
-                    onClick={() => update({ lighting: lp.preset })}
-                  >
-                    {lp.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* 5. Auto-rotação & Velocidade */}
-            <div className="settings-block">
-              <div className="settings-header-toggle">
-                <label className="settings-label">
-                  <RotateCw size={14} />
-                  <span>Auto-rotação</span>
-                </label>
-                <button
-                  type="button"
-                  className={`settings-switch ${isAutoRotate ? 'on' : 'off'}`}
-                  onClick={() => update({ autoRotate: !isAutoRotate })}
-                >
-                  <span className="switch-knob" />
-                  <span className="switch-text">{isAutoRotate ? 'Ativada' : 'Pausada'}</span>
-                </button>
-              </div>
-              <div className="settings-rotation-controls">
-                <div className="rotation-speed-box">
-                  <div className="speed-header">
-                    <span className="speed-title">Velocidade de Giro</span>
-                    <span className="speed-badge">{currentSpeed.toFixed(1)}x</span>
-                  </div>
-                  <div className="speed-slider-row">
-                    <input
-                      type="range"
-                      min="0.5"
-                      max="24"
-                      step="0.5"
-                      value={currentSpeed}
-                      onChange={(e) => update({ autoRotateSpeed: parseFloat(e.target.value) })}
-                      className="speed-slider"
-                      aria-label="Velocidade de rotação"
+                <div className="color-swatches-row">
+                  {BG_PRESETS.map((preset) => (
+                    <button
+                      key={preset.color}
+                      type="button"
+                      className={`color-swatch-btn ${currentBg.toLowerCase() === preset.color.toLowerCase() ? 'active' : ''}`}
+                      style={{ backgroundColor: preset.color }}
+                      title={preset.name}
+                      onClick={() => update({ backgroundColor: preset.color })}
                     />
-                  </div>
-                  <div className="speed-presets">
-                    {[0.5, 1.0, 2.0, 4.0, 8.0, 12.0, 16.0, 24.0].map((spd) => (
-                      <button
-                        key={spd}
-                        type="button"
-                        className={`speed-preset-btn ${currentSpeed === spd ? 'active' : ''}`}
-                        onClick={() => update({ autoRotateSpeed: spd })}
-                      >
-                        {spd}x
-                      </button>
-                    ))}
+                  ))}
+                  <label className="custom-color-picker" title="Escolher cor personalizada">
+                    <input
+                      type="color"
+                      value={currentBg}
+                      onChange={(e) => update({ backgroundColor: e.target.value })}
+                    />
+                    <span>Personalizada</span>
+                  </label>
+                </div>
+              </div>
+
+              <div className="settings-block">
+                <span className="settings-label">Imagem de fundo</span>
+                <BackgroundImageInput blurred={settings.backgroundBlur ?? globalViewerSettings?.backgroundBlur} onBlurChange={(backgroundBlur) => onUpdateSettings({ backgroundBlur })} image={settings.backgroundImage ?? globalViewerSettings?.backgroundImage} onChange={(backgroundImage) => onUpdateSettings({ backgroundImage })} />
+              </div>
+
+            </div>
+            <div className="shelf-settings-column">
+              {/* 2. Chão e Modelo de Chão */}
+              <div className="settings-block">
+                <div className="settings-header-toggle">
+                  <label className="settings-label">
+                    <Layers size={14} />
+                    <span>Base do modelo 3D</span>
+                  </label>
+                  <button
+                    type="button"
+                    className={`settings-switch ${isGroundActive ? 'on' : 'off'}`}
+                    onClick={() => update({ showGround: !isGroundActive, groundType: 'image' })}
+                  >
+                    <span className="switch-knob" />
+                    <span className="switch-text">{isGroundActive ? 'Habilitado' : 'Desabilitado'}</span>
+                  </button>
+                </div>
+
+                {isGroundActive && (
+                  <GroundTextureInput
+                    texture={settings.groundTexture ?? globalViewerSettings?.groundTexture}
+                    onChange={(groundTexture) => onUpdateSettings({ groundTexture })}
+                  />
+                )}
+              </div>
+
+              {/* 4. Iluminação */}
+              <div className="settings-block">
+                <label className="settings-label">
+                  <Sun size={14} />
+                  <span>Iluminação 3D</span>
+                </label>
+                <div className="lighting-pills">
+                  {LIGHTING_PRESETS.map((lp) => (
+                    <button
+                      key={lp.preset}
+                      type="button"
+                      className={`lighting-pill ${currentLighting === lp.preset ? 'active' : ''}`}
+                      onClick={() => update({ lighting: lp.preset })}
+                    >
+                      {lp.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* 5. Auto-rotação & Velocidade */}
+              <div className="settings-block">
+                <div className="settings-header-toggle">
+                  <label className="settings-label">
+                    <RotateCw size={14} />
+                    <span>Auto-rotação</span>
+                  </label>
+                  <button
+                    type="button"
+                    className={`settings-switch ${isAutoRotate ? 'on' : 'off'}`}
+                    onClick={() => update({ autoRotate: !isAutoRotate })}
+                  >
+                    <span className="switch-knob" />
+                    <span className="switch-text">{isAutoRotate ? 'Ativada' : 'Pausada'}</span>
+                  </button>
+                </div>
+                <div className="settings-rotation-controls">
+                  <div className="rotation-speed-box">
+                    <div className="speed-header">
+                      <span className="speed-title">Velocidade de Giro</span>
+                      <span className="speed-badge">{currentSpeed.toFixed(1)}x</span>
+                    </div>
+                    <div className="speed-slider-row">
+                      <input
+                        type="range"
+                        min="0.5"
+                        max="24"
+                        step="0.5"
+                        value={currentSpeed}
+                        onChange={(e) => update({ autoRotateSpeed: parseFloat(e.target.value) })}
+                        className="speed-slider"
+                        aria-label="Velocidade de rotação"
+                      />
+                    </div>
+                    <div className="speed-presets">
+                      {[0.5, 1.0, 2.0, 4.0, 8.0, 12.0, 16.0, 24.0].map((spd) => (
+                        <button
+                          key={spd}
+                          type="button"
+                          className={`speed-preset-btn ${currentSpeed === spd ? 'active' : ''}`}
+                          onClick={() => update({ autoRotateSpeed: spd })}
+                        >
+                          {spd}x
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
               </div>
