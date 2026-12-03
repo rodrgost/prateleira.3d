@@ -442,7 +442,7 @@ export function GlobalSettingsModal({
                 </div>
               </div>
 
-              {!isTauriEnvironment() && <LocalModelFolderSettings disabled={isProcessing} onDataRestored={onDataRestored} />}
+              <LocalModelFolderSettings disabled={isProcessing} onDataRestored={onDataRestored} />
 
               {/* Pasta do Sistema / Desktop Directory */}
               {isTauriEnvironment() && (

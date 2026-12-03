@@ -1,8 +1,12 @@
 import { FolderOpen, RefreshCw } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { isTauriEnvironment } from '../desktop-pet/desktopPetService'
 import {
   authorizeLocalModelFolder,
-  canUseDefaultModelFolder,
+  getNativeLocalFolder,
+  selectNativeLocalFolder,
+  syncNativeLocalFolder,
+  localFolderChangedEvent,
   getLocalModelFolder,
   selectLocalModelFolder,
   supportsLocalModelFolder,
@@ -10,8 +14,10 @@ import {
   unsetLocalModelFolder,
 } from '../../storage/localModelFolder'
 
-export function LocalModelFolderSettings({ disabled, onDataRestored }: { disabled: boolean; onDataRestored?: () => Promise<void> }) {
-  const supported = supportsLocalModelFolder()
+export function LocalModelFolderSettings({ disabled, onDataRestored, onConfigured }: { disabled: boolean; onDataRestored?: () => Promise<void>; onConfigured?: () => void }) {
+  const native = isTauriEnvironment()
+  const supported = native || supportsLocalModelFolder()
+  const [nativePath, setNativePath] = useState<string | null>(null)
   const [folder, setFolder] = useState<Awaited<ReturnType<typeof getLocalModelFolder>>>()
   const [busy, setBusy] = useState(supported)
   const [status, setStatus] = useState('')
@@ -19,12 +25,18 @@ export function LocalModelFolderSettings({ disabled, onDataRestored }: { disable
   useEffect(() => {
     if (!supported) return
     let mounted = true
+    if (native) {
+      getNativeLocalFolder().then(path => { if (mounted) setNativePath(path) })
+        .catch(() => { if (mounted) setStatus('Não foi possível ler a pasta configurada.') })
+        .finally(() => { if (mounted) setBusy(false) })
+      return () => { mounted = false }
+    }
     getLocalModelFolder()
       .then((saved) => { if (mounted) setFolder(saved) })
       .catch(() => { if (mounted) setStatus('Não foi possível ler a pasta configurada.') })
       .finally(() => { if (mounted) setBusy(false) })
     return () => { mounted = false }
-  }, [supported])
+  }, [supported, native])
 
   async function sync(handle: NonNullable<typeof folder>) {
     const { copied, imported, failed } = await syncLocalModelFolder(handle)
@@ -36,12 +48,23 @@ export function LocalModelFolderSettings({ disabled, onDataRestored }: { disable
     setBusy(true)
     setStatus('')
     try {
-      const selected = await selectLocalModelFolder()
-      setFolder(selected)
-      await sync(selected)
+      if (native) {
+        const path = await selectNativeLocalFolder()
+        if (!path) return
+        setNativePath(path)
+        await syncNativeLocalFolder()
+        await onDataRestored?.()
+        setStatus('Catálogo e modelos gravados na pasta local.')
+      } else {
+        const selected = await selectLocalModelFolder()
+        setFolder(selected)
+        await sync(selected)
+      }
+      onConfigured?.()
+      window.dispatchEvent(new Event(localFolderChangedEvent))
     } catch (error) {
       if (!(error instanceof DOMException && error.name === 'AbortError')) {
-        setStatus('Não foi possível selecionar a pasta ou gravar os arquivos. Confira a permissão de escrita.')
+        setStatus(error instanceof Error ? error.message : 'Não foi possível selecionar a pasta ou gravar os arquivos. Confira a permissão de escrita.')
       }
     } finally {
       setBusy(false)
@@ -49,15 +72,24 @@ export function LocalModelFolderSettings({ disabled, onDataRestored }: { disable
   }
 
   async function syncFolder() {
-    if (!folder) return
+    if (!folder && !nativePath) return
     setBusy(true)
     setStatus('')
     try {
+      if (nativePath) {
+        await syncNativeLocalFolder()
+        await onDataRestored?.()
+        setStatus('Catálogo e modelos sincronizados com a pasta local.')
+        onConfigured?.()
+        return
+      }
+      if (!folder) return
       if (!await authorizeLocalModelFolder(folder)) {
         setStatus('Autorize a escrita no seletor do navegador para copiar os modelos.')
         return
       }
       await sync(folder)
+      onConfigured?.()
     } catch {
       setStatus('Não foi possível acessar a pasta. Confira a permissão ou escolha a pasta novamente.')
     } finally {
@@ -82,39 +114,34 @@ export function LocalModelFolderSettings({ disabled, onDataRestored }: { disable
     <div className="settings-section">
       <div className="section-title"><FolderOpen size={15} /> Pasta local dos modelos</div>
       <p className="settings-tab-desc">
-        Os modelos e o config.json são gravados diretamente na pasta escolhida, sem criar subpastas. A sincronização também recupera cópias antigas na subpasta Prateleira 3D.
+        Escolha a pasta raiz da biblioteca: o config.json fica na raiz e os arquivos 3D ficam na subpasta models. A sincronização também lê modelos antigos soltos na raiz ou na subpasta Prateleira 3D.
         O config.json é atualizado automaticamente com nomes, tags, prateleiras e configurações, no mesmo formato do backup do Drive.
         Ao acessar por outro endereço, selecione a mesma pasta e sincronize para recuperar o catálogo. Edições existentes são preservadas; as configurações são recuperadas quando a biblioteca está vazia.
       </p>
       {supported ? (
         <>
           <p className="settings-tab-desc">
-            {folder ? `Pasta selecionada — ${folder.name}` : 'Nenhuma pasta selecionada.'}
+            {nativePath || (folder ? `Pasta selecionada — ${folder.name}` : 'Nenhuma pasta selecionada. Selecione uma pasta para continuar.')}
           </p>
-          {!folder && canUseDefaultModelFolder() && (
-            <p className="settings-tab-desc">
-              Ao baixar do Drive pelo servidor local, a pasta prateleira.3d é criada na pasta do usuário que iniciou o servidor.
-            </p>
-          )}
           <div className="local-folder-actions">
             <button type="button" className="action-outline-btn" onClick={() => void chooseFolder()} disabled={busy || disabled}>
-              <FolderOpen size={14} /> {folder ? 'Trocar pasta' : 'Selecionar pasta'}
+              <FolderOpen size={14} /> {folder || nativePath ? 'Trocar pasta' : 'Selecionar pasta'}
             </button>
-            {folder && (
+            {(folder || nativePath) && (
               <>
                 <button type="button" className="action-outline-btn" onClick={() => void syncFolder()} disabled={busy || disabled}>
                   <RefreshCw size={14} /> Sincronizar pasta
                 </button>
-                <button type="button" className="action-outline-btn" onClick={() => void disconnectFolder()} disabled={busy || disabled}>
+                {folder && <button type="button" className="action-outline-btn" onClick={() => void disconnectFolder()} disabled={busy || disabled}>
                   Desvincular
-                </button>
+                </button>}
               </>
             )}
           </div>
           <p className="settings-tab-desc" role="status">{busy ? 'Preparando pasta local...' : status}</p>
         </>
       ) : (
-        <p className="settings-tab-desc">Use um navegador com acesso a pastas locais, como Chrome ou Edge, em HTTPS ou localhost.</p>
+        <p className="settings-tab-desc">Este navegador não permite selecionar uma pasta local. Para continuar, abra o aplicativo no Chrome ou Edge, em HTTPS ou localhost, ou use a versão desktop.</p>
       )}
     </div>
   )

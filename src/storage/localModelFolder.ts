@@ -11,6 +11,74 @@ type ModelsDirectory = FileSystemDirectoryHandle & {
 
 const directoryKey = 'models'
 const subfolderName = 'Prateleira 3D'
+const modelsFolderName = 'models'
+
+export const localFolderChangedEvent = 'prateleira-local-folder-changed'
+
+export async function getNativeLocalFolder(): Promise<string | null> {
+  const { invoke } = await import('@tauri-apps/api/core')
+  return invoke<string | null>('get_local_library_root')
+}
+
+export async function hasConfiguredLocalFolder(): Promise<boolean> {
+  return isTauriEnvironment() ? Boolean(await getNativeLocalFolder()) : Boolean(await getLocalModelFolder())
+}
+
+export async function requireLocalModelFolder(): Promise<void> {
+  if (!await hasConfiguredLocalFolder()) {
+    window.dispatchEvent(new Event(localFolderChangedEvent))
+    throw new Error('Selecione a pasta local dos modelos para continuar.')
+  }
+}
+
+export async function selectNativeLocalFolder(): Promise<string | null> {
+  const { open } = await import('@tauri-apps/plugin-dialog')
+  const path = await open({ directory: true, multiple: false, title: 'Selecionar pasta raiz da Prateleira 3D' })
+  if (typeof path !== 'string') return null
+  const { invoke } = await import('@tauri-apps/api/core')
+  await invoke('set_local_library_root', { path })
+  return path
+}
+
+export async function syncNativeLocalFolder(): Promise<void> {
+  await requireLocalModelFolder()
+  await withFolderWriteLock(async () => {
+    const { invoke } = await import('@tauri-apps/api/core')
+    const snapshot = await invoke<{ catalog: string | null; files: { name: string; bytes: number[] }[] }>('read_local_library')
+    const config = snapshot.catalog ? parseCatalogBackup(snapshot.catalog) : undefined
+    const empty = await shelfDatabase.models.count() === 0 && await shelfDatabase.shelves.count() === 0
+    if (config) {
+      for (const shelf of config.shelves) {
+        if (!await shelfDatabase.shelves.get(shelf.id)) await shelfDatabase.shelves.put(shelf)
+      }
+      if (empty) saveStoredGlobalSettings(config.globalSettings)
+    }
+    for (const file of snapshot.files) {
+      const id = file.name.replace(/\.(glb|gltf)$/i, '')
+      const existing = await shelfDatabase.models.get(id)
+      if (existing?.file) continue
+      const metadata = config?.models.find(model => model.id === id)
+      const blob = new Blob([new Uint8Array(file.bytes)])
+      await shelfDatabase.models.put({
+        ...metadata, ...existing, id, name: existing?.name ?? metadata?.name ?? id,
+        tags: existing?.tags ?? metadata?.tags ?? [],
+        createdAt: existing?.createdAt ?? metadata?.createdAt ?? new Date().toISOString(),
+        format: file.name.toLowerCase().endsWith('.gltf') ? 'gltf' : 'glb', sizeBytes: blob.size, file: blob,
+      })
+    }
+    for (const metadata of config?.models ?? []) {
+      if (!await shelfDatabase.models.get(metadata.id)) await shelfDatabase.models.put(metadata)
+    }
+    for (const model of await shelfDatabase.models.toArray()) {
+      if (model.file) {
+        const managedLocalPath = await invoke<string>('write_local_model', { fileName: `${model.id}.${model.format}`, bytes: Array.from(new Uint8Array(await model.file.arrayBuffer())) })
+        await shelfDatabase.models.put({ ...model, managedLocalPath })
+      }
+    }
+    await invoke('save_system_catalog', { content: await (await catalogBlob()).text() })
+  })
+}
+
 const writablePermission = { mode: 'readwrite' } as const
 
 export interface LocalStorageSummary {
@@ -29,23 +97,19 @@ export async function getLocalStorageSummary(): Promise<LocalStorageSummary> {
     }
     let sizeBytes = 0
     let modelCount = 0
-    const files = handle
-    for await (const entry of files.values()) {
-      if (entry.kind !== 'file') continue
-      const file = await (entry as FileSystemFileHandle).getFile()
-      sizeBytes += file.size
-      if (/\.(glb|gltf)$/i.test(file.name)) modelCount++
+    for (const source of await modelSources(handle)) {
+      for await (const entry of source.values()) {
+        if (entry.kind !== 'file') continue
+        const file = await (entry as FileSystemFileHandle).getFile()
+        sizeBytes += file.size
+        if (/\.(glb|gltf)$/i.test(file.name)) modelCount++
+      }
     }
     return { path, sizeBytes, modelCount }
   }
   if (isTauriEnvironment()) {
     const { invoke } = await import('@tauri-apps/api/core')
     return invoke<LocalStorageSummary>('get_system_models_storage')
-  }
-  if (canUseDefaultModelFolder()) {
-    const response = await fetch('/api/local-models/', { cache: 'no-store' })
-    if (!response.ok) throw new Error('Não foi possível consultar a pasta local.')
-    return response.json()
   }
   const models = await shelfDatabase.models.toArray()
   return {
@@ -87,6 +151,7 @@ export async function authorizeLocalModelFolder(handle: ModelsDirectory): Promis
 
 export async function unsetLocalModelFolder(): Promise<void> {
   await withFolderWriteLock(() => shelfDatabase.localFolders.delete(directoryKey))
+  window.dispatchEvent(new Event(localFolderChangedEvent))
 }
 
 async function writeModel(directory: FileSystemDirectoryHandle, model: StoredModel, blob: Blob): Promise<void> {
@@ -101,14 +166,19 @@ async function writeModel(directory: FileSystemDirectoryHandle, model: StoredMod
   }
 }
 
-/** New writes use the selected folder. Read older nested copies without creating folders. */
+/** Prefer models/, while still recovering flat and legacy nested libraries. */
 async function modelSources(handle: FileSystemDirectoryHandle): Promise<FileSystemDirectoryHandle[]> {
-  try {
-    return [handle, await handle.getDirectoryHandle(subfolderName, { create: false })]
-  } catch (error) {
-    if (error instanceof DOMException && error.name === 'NotFoundError') return [handle]
-    throw error
+  const sources: FileSystemDirectoryHandle[] = [handle]
+  for (const name of [modelsFolderName, subfolderName]) {
+    try {
+      const directory = await handle.getDirectoryHandle(name, { create: false })
+      if (name === modelsFolderName) sources.unshift(directory)
+      else sources.push(directory)
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === 'NotFoundError')) throw error
+    }
   }
+  return sources
 }
 
 async function withFolderWriteLock<T>(write: () => Promise<T>): Promise<T> {
@@ -121,6 +191,7 @@ async function catalogBlob(): Promise<Blob> {
 }
 
 async function writeCatalog(directory: FileSystemDirectoryHandle): Promise<void> {
+  await directory.getDirectoryHandle(modelsFolderName, { create: true })
   const blob = await catalogBlob()
   const file = await directory.getFileHandle('config.json', { create: true })
   const stream = await file.createWritable()
@@ -141,14 +212,9 @@ export async function saveLocalCatalog(): Promise<void> {
         throw new Error('Autorize a pasta local nas configurações para atualizar o config.json.')
       }
       await writeCatalog(handle)
-    } else if (isTauriEnvironment()) {
+    } else if (isTauriEnvironment() && await getNativeLocalFolder()) {
       const { invoke } = await import('@tauri-apps/api/core')
       await invoke('save_system_catalog', { content: await (await catalogBlob()).text() })
-    } else if (canUseDefaultModelFolder()) {
-      const response = await fetch('/api/local-models/config.json', {
-        method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: await catalogBlob(),
-      })
-      if (response.status !== 204) throw new Error('Não foi possível atualizar o config.json da pasta local.')
     }
   })
 }
@@ -179,26 +245,22 @@ export function watchLocalCatalog(onError: (error: unknown) => void): () => void
   }
 }
 
-export async function copyModelToLocalFolder(modelId: string, options: { useDefaultFolder?: boolean } = {}): Promise<boolean> {
-  if (!supportsLocalModelFolder() && !options.useDefaultFolder) return true
+export async function copyModelToLocalFolder(modelId: string): Promise<boolean> {
   try {
     return await withFolderWriteLock(async () => {
-      const handle = await getLocalModelFolder()
-      if (!handle && !options.useDefaultFolder) return true
       const model = await shelfDatabase.models.get(modelId)
       if (!model?.file) return true
-      if (!handle) {
-        if (!canUseDefaultModelFolder()) return true
-        const fileName = encodeURIComponent(`${model.id}.${model.format}`)
-        const response = await fetch(`/api/local-models/${fileName}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/octet-stream' },
-          body: model.file,
-        })
-        return response.status === 204
+      await requireLocalModelFolder()
+      if (isTauriEnvironment()) {
+        const { invoke } = await import('@tauri-apps/api/core')
+        const managedLocalPath = await invoke<string>('write_local_model', { fileName: `${model.id}.${model.format}`, bytes: Array.from(new Uint8Array(await model.file.arrayBuffer())) })
+        await shelfDatabase.models.put({ ...model, managedLocalPath })
+        return true
       }
+      const handle = await getLocalModelFolder()
+      if (!handle) return false
       if (await handle.queryPermission(writablePermission) !== 'granted') return false
-      await writeModel(handle, model, model.file)
+      await writeModel(await handle.getDirectoryHandle(modelsFolderName, { create: true }), model, model.file)
       return true
     })
   } catch (error) {
@@ -232,6 +294,10 @@ export async function deleteModelFromLocalFolder(model: StoredModel, removeFromL
         if (response.status !== 204) throw new Error('Não foi possível excluir a cópia na pasta local padrão.')
       }
     }
+    if (isTauriEnvironment() && await getNativeLocalFolder()) {
+      const { invoke } = await import('@tauri-apps/api/core')
+      await invoke('delete_local_model', { fileName: `${model.id}.${model.format}` })
+    }
     if (isTauriEnvironment() && model.managedLocalPath) {
       const { invoke } = await import('@tauri-apps/api/core')
       await invoke('delete_system_model_file', { filePath: model.managedLocalPath })
@@ -247,14 +313,13 @@ export async function syncLocalModelFolder(handle: ModelsDirectory): Promise<{ c
     if (!linked || !await linked.isSameEntry(handle)) {
       throw new Error('A pasta configurada mudou.')
     }
-    const directory = handle
     const sources = await modelSources(handle)
     let copied = 0
     let imported = 0
     let failed = 0
     // Read before writing anything: a damaged manifest must remain available for recovery.
     let configFile: File | undefined
-    for (const source of sources) {
+    for (const source of [handle, ...sources.filter(source => source !== handle)]) {
       try {
         configFile = await (await source.getFileHandle('config.json')).getFile()
         break
@@ -310,6 +375,7 @@ export async function syncLocalModelFolder(handle: ModelsDirectory): Promise<{ c
         }
       }
     }
+    const directory = await handle.getDirectoryHandle(modelsFolderName, { create: true })
     const ids = await shelfDatabase.models.toCollection().primaryKeys()
     for (const id of ids) {
       const model = await shelfDatabase.models.get(id)
@@ -322,7 +388,7 @@ export async function syncLocalModelFolder(handle: ModelsDirectory): Promise<{ c
         failed++
       }
     }
-    await writeCatalog(directory)
+    await writeCatalog(handle)
     return { copied, imported, failed }
   })
 }

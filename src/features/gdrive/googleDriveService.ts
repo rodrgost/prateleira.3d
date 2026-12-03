@@ -1,7 +1,7 @@
 import { createCatalogBackup } from '../../storage/catalogBackup'
 import type { GlobalSettings, ModelAsset } from '../../domain/types'
 import { shelfDatabase } from '../../storage/db'
-import { copyModelToLocalFolder } from '../../storage/localModelFolder'
+import { copyModelToLocalFolder, requireLocalModelFolder, saveLocalCatalog } from '../../storage/localModelFolder'
 import type { GDriveBackupConfig, GDriveFileMeta, GDriveSyncProgress, GDriveUser } from './types'
 
 const STORAGE_CLIENT_ID_KEY = 'prateleira_gdrive_client_id'
@@ -801,6 +801,7 @@ export async function restoreAllDataFromDrive(options: {
   restoredShelvesCount: number
   localCopyFailures: number
 }> {
+  await requireLocalModelFolder()
   const { onProgress, clientIdOverride } = options
 
   onProgress?.({
@@ -900,7 +901,7 @@ export async function restoreAllDataFromDrive(options: {
         file: modelBlob,
         thumbnail: thumbBlob,
       })
-      if (!await copyModelToLocalFolder(meta.id, { useDefaultFolder: !localFileMatches })) localCopyFailures++
+      if (!await copyModelToLocalFolder(meta.id)) localCopyFailures++
       restoredModelsCount++
     }
   }
@@ -909,6 +910,8 @@ export async function restoreAllDataFromDrive(options: {
   if (backupConfig.shelves && backupConfig.shelves.length > 0) {
     await shelfDatabase.shelves.bulkPut(backupConfig.shelves)
   }
+
+  await saveLocalCatalog()
 
   onProgress?.({
     phase: 'complete',
@@ -937,6 +940,7 @@ export async function restoreMetadataOnlyFromDrive(options: {
   restoredModelsCount: number
   restoredShelvesCount: number
 }> {
+  await requireLocalModelFolder()
   const { onProgress, clientIdOverride } = options
 
   onProgress?.({
@@ -1034,6 +1038,8 @@ export async function restoreMetadataOnlyFromDrive(options: {
     await shelfDatabase.shelves.bulkPut(backupConfig.shelves)
   }
 
+  await saveLocalCatalog()
+
   onProgress?.({
     phase: 'complete',
     current: 100,
@@ -1061,6 +1067,7 @@ export async function ensureModelFileDownloaded(modelId: string, token?: string)
 
   // If driveFileId is available, download on demand
   if (stored.driveFileId) {
+    await requireLocalModelFolder()
     const activeToken = token || (await authenticateGoogle()).token
     const downloadedBlob = await downloadFileBlob(stored.driveFileId, activeToken)
 
@@ -1070,7 +1077,7 @@ export async function ensureModelFileDownloaded(modelId: string, token?: string)
       inCloud: false,
     })
     if (!updated) return null
-    await copyModelToLocalFolder(modelId, { useDefaultFolder: true })
+    await copyModelToLocalFolder(modelId)
     return downloadedBlob
   }
 
