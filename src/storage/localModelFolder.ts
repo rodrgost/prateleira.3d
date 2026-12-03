@@ -54,6 +54,7 @@ export async function syncNativeLocalFolder(): Promise<void> {
       if (empty) saveStoredGlobalSettings(config.globalSettings)
     }
     for (const file of snapshot.files) {
+      if (!/\.(glb|gltf)$/i.test(file.name)) continue
       const id = file.name.replace(/\.(glb|gltf)$/i, '')
       const existing = await shelfDatabase.models.get(id)
       if (existing?.file) continue
@@ -69,11 +70,18 @@ export async function syncNativeLocalFolder(): Promise<void> {
     for (const metadata of config?.models ?? []) {
       if (!await shelfDatabase.models.get(metadata.id)) await shelfDatabase.models.put(metadata)
     }
+    // A light backup can contain a cover even when its 3D file is still in Drive.
+    for (const model of await shelfDatabase.models.toArray()) {
+      if (model.thumbnail) continue
+      const cover = snapshot.files.find(file => file.name === `${model.id}.thumb.png`)
+      if (cover) await shelfDatabase.models.put({ ...model, thumbnail: new Blob([new Uint8Array(cover.bytes)], { type: 'image/png' }) })
+    }
     for (const model of await shelfDatabase.models.toArray()) {
       if (model.file) {
         const managedLocalPath = await invoke<string>('write_local_model', { fileName: `${model.id}.${model.format}`, bytes: Array.from(new Uint8Array(await model.file.arrayBuffer())) })
         await shelfDatabase.models.put({ ...model, managedLocalPath })
       }
+      await writeNativeThumbnail(model)
     }
     await invoke('save_system_catalog', { content: await (await catalogBlob()).text() })
   })
@@ -155,7 +163,34 @@ export async function unsetLocalModelFolder(): Promise<void> {
 }
 
 async function writeModel(directory: FileSystemDirectoryHandle, model: StoredModel, blob: Blob): Promise<void> {
-  const file = await directory.getFileHandle(`${model.id}.${model.format}`, { create: true })
+  await writeLocalFile(directory, `${model.id}.${model.format}`, blob)
+}
+
+async function writeNativeThumbnail(model: StoredModel): Promise<void> {
+  if (!model.thumbnail) return
+  const { invoke } = await import('@tauri-apps/api/core')
+  await invoke('write_local_model', { fileName: `${model.id}.thumb.png`, bytes: Array.from(new Uint8Array(await model.thumbnail.arrayBuffer())) })
+}
+
+async function writeThumbnail(directory: FileSystemDirectoryHandle, model: StoredModel): Promise<void> {
+  if (!model.thumbnail) return
+  const name = `${model.id}.thumb.png`
+  // Avoid rewriting unchanged covers, while also detecting edits with the same file size.
+  try {
+    const existing = await (await directory.getFileHandle(name)).getFile()
+    if (existing.size === model.thumbnail.size) {
+      const [oldBytes, newBytes] = await Promise.all([existing.arrayBuffer(), model.thumbnail.arrayBuffer()])
+      const old = new Uint8Array(oldBytes)
+      if (new Uint8Array(newBytes).every((byte, index) => old[index] === byte)) return
+    }
+  } catch (error) {
+    if (!(error instanceof DOMException && error.name === 'NotFoundError')) throw error
+  }
+  await writeLocalFile(directory, name, model.thumbnail)
+}
+
+async function writeLocalFile(directory: FileSystemDirectoryHandle, name: string, blob: Blob): Promise<void> {
+  const file = await directory.getFileHandle(name, { create: true })
   const stream = await file.createWritable()
   try {
     await stream.write(blob)
@@ -191,7 +226,8 @@ async function catalogBlob(): Promise<Blob> {
 }
 
 async function writeCatalog(directory: FileSystemDirectoryHandle): Promise<void> {
-  await directory.getDirectoryHandle(modelsFolderName, { create: true })
+  const modelsDirectory = await directory.getDirectoryHandle(modelsFolderName, { create: true })
+  for (const model of await shelfDatabase.models.toArray()) await writeThumbnail(modelsDirectory, model)
   const blob = await catalogBlob()
   const file = await directory.getFileHandle('config.json', { create: true })
   const stream = await file.createWritable()
@@ -214,6 +250,7 @@ export async function saveLocalCatalog(): Promise<void> {
       await writeCatalog(handle)
     } else if (isTauriEnvironment() && await getNativeLocalFolder()) {
       const { invoke } = await import('@tauri-apps/api/core')
+      for (const model of await shelfDatabase.models.toArray()) await writeNativeThumbnail(model)
       await invoke('save_system_catalog', { content: await (await catalogBlob()).text() })
     }
   })
@@ -249,18 +286,23 @@ export async function copyModelToLocalFolder(modelId: string): Promise<boolean> 
   try {
     return await withFolderWriteLock(async () => {
       const model = await shelfDatabase.models.get(modelId)
-      if (!model?.file) return true
+      if (!model || (!model.file && !model.thumbnail)) return true
       await requireLocalModelFolder()
       if (isTauriEnvironment()) {
         const { invoke } = await import('@tauri-apps/api/core')
-        const managedLocalPath = await invoke<string>('write_local_model', { fileName: `${model.id}.${model.format}`, bytes: Array.from(new Uint8Array(await model.file.arrayBuffer())) })
-        await shelfDatabase.models.put({ ...model, managedLocalPath })
+        if (model.file) {
+          const managedLocalPath = await invoke<string>('write_local_model', { fileName: `${model.id}.${model.format}`, bytes: Array.from(new Uint8Array(await model.file.arrayBuffer())) })
+          await shelfDatabase.models.put({ ...model, managedLocalPath })
+        }
+        await writeNativeThumbnail(model)
         return true
       }
       const handle = await getLocalModelFolder()
       if (!handle) return false
       if (await handle.queryPermission(writablePermission) !== 'granted') return false
-      await writeModel(await handle.getDirectoryHandle(modelsFolderName, { create: true }), model, model.file)
+      const directory = await handle.getDirectoryHandle(modelsFolderName, { create: true })
+      if (model.file) await writeModel(directory, model, model.file)
+      await writeThumbnail(directory, model)
       return true
     })
   } catch (error) {
@@ -278,7 +320,7 @@ export async function deleteModelFromLocalFolder(model: StoredModel, removeFromL
         throw new Error('Autorize a pasta local em Armazenamento Local e tente excluir novamente.')
       }
       for (const directory of await modelSources(handle)) {
-        for (const format of ['glb', 'gltf']) {
+        for (const format of ['glb', 'gltf', 'thumb.png']) {
           try {
             await directory.removeEntry(`${model.id}.${format}`)
           } catch (error) {
@@ -296,7 +338,9 @@ export async function deleteModelFromLocalFolder(model: StoredModel, removeFromL
     }
     if (isTauriEnvironment() && await getNativeLocalFolder()) {
       const { invoke } = await import('@tauri-apps/api/core')
-      await invoke('delete_local_model', { fileName: `${model.id}.${model.format}` })
+      for (const format of ['glb', 'gltf', 'thumb.png']) {
+        await invoke('delete_local_model', { fileName: `${model.id}.${format}` })
+      }
     }
     if (isTauriEnvironment() && model.managedLocalPath) {
       const { invoke } = await import('@tauri-apps/api/core')
@@ -372,6 +416,22 @@ export async function syncLocalModelFolder(handle: ModelsDirectory): Promise<{ c
         if (!await shelfDatabase.models.get(metadata.id)) {
           await shelfDatabase.models.put(metadata)
           failed++
+        }
+      }
+    }
+    // Recover covers independently of binaries, preserving any existing browser edits.
+    for (const model of await shelfDatabase.models.toArray()) {
+      if (model.thumbnail) continue
+      for (const source of sources) {
+        try {
+          const file = await (await source.getFileHandle(`${model.id}.thumb.png`)).getFile()
+          await shelfDatabase.models.put({ ...model, thumbnail: file.slice(0, file.size, 'image/png') })
+          break
+        } catch (error) {
+          if (error instanceof DOMException && error.name === 'NotFoundError') continue
+          console.warn('Falha ao ler capa da pasta local:', error)
+          failed++
+          break
         }
       }
     }

@@ -47,15 +47,22 @@ fn get_app_models_directory(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     Ok(models_dir)
 }
 
+fn is_local_model_asset_name(name: &str) -> bool {
+    Path::new(name).file_name().and_then(|part| part.to_str()) == Some(name)
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+        && (name.ends_with(".glb") || name.ends_with(".gltf") || name.ends_with(".thumb.png"))
+}
+
 #[tauri::command]
 async fn write_local_model(app: tauri::AppHandle, file_name: String, bytes: Vec<u8>) -> Result<String, String> {
-    let path = Path::new(&file_name);
-    if path.file_name().and_then(|name| name.to_str()) != Some(file_name.as_str())
-        || !file_name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
-        || !matches!(path.extension().and_then(|ext| ext.to_str()), Some("glb" | "gltf")) {
-        return Err("Nome de modelo inválido".into());
+    if !is_local_model_asset_name(&file_name) {
+        return Err("Nome de arquivo do modelo inválido".into());
     }
     let directory = get_app_models_directory(&app)?;
+    let destination = directory.join(&file_name);
+    if destination.is_file() && fs::read(&destination).map_err(|e| e.to_string())? == bytes {
+        return Ok(destination.to_string_lossy().to_string());
+    }
     let temporary = directory.join(format!("{}.tmp", file_name));
     fs::write(&temporary, bytes).map_err(|e| e.to_string())?;
     let destination = directory.join(file_name);
@@ -82,7 +89,7 @@ async fn read_local_library(app: tauri::AppHandle) -> Result<serde_json::Value, 
             let entry = entry.map_err(|e| e.to_string())?;
             if !entry.file_type().map_err(|e| e.to_string())?.is_file() { continue; }
             let extension = entry.path().extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
-            if matches!(extension.as_str(), "glb" | "gltf") {
+            if matches!(extension.as_str(), "glb" | "gltf") || entry.file_name().to_string_lossy().ends_with(".thumb.png") {
                 files.push(serde_json::json!({ "name": entry.file_name().to_string_lossy(), "bytes": fs::read(entry.path()).map_err(|e| e.to_string())? }));
             }
         }
@@ -92,9 +99,8 @@ async fn read_local_library(app: tauri::AppHandle) -> Result<serde_json::Value, 
 
 #[tauri::command]
 async fn delete_local_model(app: tauri::AppHandle, file_name: String) -> Result<(), String> {
-    if !file_name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
-        || !matches!(Path::new(&file_name).extension().and_then(|ext| ext.to_str()), Some("glb" | "gltf")) {
-        return Err("Nome de modelo inválido".into());
+    if !is_local_model_asset_name(&file_name) {
+        return Err("Nome de arquivo do modelo inválido".into());
     }
     let root = get_library_root(&app)?;
     for source in [root.join("models"), root.clone(), root.join("Prateleira 3D"), root.join("Modelos")] {
