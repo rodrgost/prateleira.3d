@@ -30,12 +30,13 @@ import { generateModelThumbnail } from '../domain/thumbnail'
 import { rotateGlbModel } from '../domain/modelTransform'
 import type { GlobalSettings, ModelAsset, Shelf, ShelfViewerSettings, SortOption } from '../domain/types'
 import { shelfDatabase } from '../storage/db'
-import { copyModelToLocalFolder, deleteModelFromLocalFolder, getLocalStorageSummary, watchLocalCatalog, type LocalStorageSummary } from '../storage/localModelFolder'
+import { hasConfiguredLocalFolder, localFolderChangedEvent, copyModelToLocalFolder, deleteModelFromLocalFolder, getLocalStorageSummary, watchLocalCatalog, type LocalStorageSummary } from '../storage/localModelFolder'
 import {
   getStoredGlobalSettings,
   resolveViewerSettings,
   saveStoredGlobalSettings,
 } from '../storage/settingsStorage'
+import { LocalModelFolderSettings } from '../features/settings/LocalModelFolderSettings'
 import { GlobalSettingsModal } from '../features/settings/GlobalSettingsModal'
 import { ShelfSettingsBar } from '../features/settings/ShelfSettingsBar'
 import { AiModelGeneratorModal } from '../features/generator/AiModelGeneratorModal'
@@ -63,6 +64,24 @@ import {
 
 export function App() {
   const { isInstallable, promptInstall } = usePwaInstall()
+
+  const [localFolderRequired, setLocalFolderRequired] = useState(true)
+  const requiredFolderDialogRef = useRef<HTMLDialogElement>(null)
+
+  useEffect(() => {
+    if (localFolderRequired) requiredFolderDialogRef.current?.showModal()
+  }, [localFolderRequired])
+
+  useEffect(() => {
+    let active = true
+    const check = () => {
+      void hasConfiguredLocalFolder().then(configured => { if (active) setLocalFolderRequired(!configured) })
+        .catch(() => { if (active) setLocalFolderRequired(true) })
+    }
+    check()
+    window.addEventListener(localFolderChangedEvent, check)
+    return () => { active = false; window.removeEventListener(localFolderChangedEvent, check) }
+  }, [])
 
   const [activePage, setActivePage] = useState<'library' | 'editor'>('library')
   const [globalSettings, setGlobalSettings] = useState<GlobalSettings>(() => getStoredGlobalSettings())
@@ -95,8 +114,9 @@ export function App() {
   const [selectedModel, setSelectedModel] = useState<ModelAsset | null>(null)
   const [selectedModelUrl, setSelectedModelUrl] = useState('')
   const [thumbnailUrls, setThumbnailUrls] = useState<Record<string, string>>({})
-  const [shelfDialog, setShelfDialog] = useState<{ mode: 'create' | 'rename'; shelf?: Shelf } | null>(null)
+  const [shelfDialog, setShelfDialog] = useState<{ mode: 'create' } | null>(null)
   const [shelfName, setShelfName] = useState('')
+  const [editingShelf, setEditingShelf] = useState<{ id: string; name: string } | null>(null)
   const [localStorageSummary, setLocalStorageSummary] = useState<LocalStorageSummary>({ path: 'Consultando armazenamento…' })
   const [storageUsed, setStorageUsed] = useState('calculando')
 
@@ -501,32 +521,34 @@ export function App() {
   async function saveShelf() {
     const name = shelfName.trim()
     if (!name) return
-    if (shelfDialog?.mode === 'rename' && shelfDialog.shelf) {
-      const updatedShelf = { ...shelfDialog.shelf, name }
-      await shelfDatabase.shelves.put(updatedShelf)
-      setShelves((current) => current.map((item) => (item.id === updatedShelf.id ? updatedShelf : item)))
-    } else {
-      const shelf: Shelf = {
-        id: crypto.randomUUID(),
-        name,
-        modelIds: [],
-        createdAt: new Date().toISOString(),
-      }
-      await shelfDatabase.shelves.put(shelf)
-      setShelves((current) => [...current, shelf])
-      setActiveShelfId(shelf.id)
+    const shelf: Shelf = {
+      id: crypto.randomUUID(),
+      name,
+      modelIds: [],
+      createdAt: new Date().toISOString(),
     }
+    await shelfDatabase.shelves.put(shelf)
+    setShelves((current) => [...current, shelf])
+    setActiveShelfId(shelf.id)
     setShelfDialog(null)
     setShelfName('')
   }
 
-  async function renameShelf(shelf: Shelf) {
-    setShelfName(shelf.name)
-    setShelfDialog({ mode: 'rename', shelf })
+  async function saveShelfTitle(shelf: Shelf, value: string) {
+    const name = value.trim()
+    setEditingShelf(null)
+    if (!name || name === shelf.name) return
+    try {
+      const updatedShelf = { ...shelf, name }
+      await shelfDatabase.shelves.put(updatedShelf)
+      setShelves(current => current.map(item => item.id === shelf.id ? { ...item, name } : item))
+    } catch {
+      setMessage('Não foi possível renomear a biblioteca. Tente novamente.')
+    }
   }
 
   async function deleteShelf(shelf: Shelf) {
-    if (!window.confirm(`Excluir a prateleira “${shelf.name}”? Os modelos ficarão sem biblioteca.`)) return
+    if (!window.confirm(`Excluir a biblioteca “${shelf.name}”? Os modelos ficarão sem biblioteca.`)) return
     await shelfDatabase.transaction('rw', shelfDatabase.shelves, shelfDatabase.models, async () => {
       const shelfModels = await shelfDatabase.models.where('shelfId').equals(shelf.id).toArray()
       await Promise.all(shelfModels.map((model) => shelfDatabase.models.update(model.id, { shelfId: undefined })))
@@ -1020,39 +1042,7 @@ export function App() {
                     <span title={shelf.name}>{shelf.name}</span>
                     <b>{models.filter((model) => model.shelfId === shelf.id || shelf.modelIds?.includes(model.id)).length}</b>
                   </button>
-                  <div className="shelf-actions">
-                    <button
-                      type="button"
-                      aria-label={`Modo Apresentação ${shelf.name}`}
-                      title={`Modo Apresentação 3D: ${shelf.name}`}
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        handleStartShowcase(shelf.id)
-                      }}
-                    >
-                      <Play size={12} fill="currentColor" />
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`Renomear ${shelf.name}`}
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        void renameShelf(shelf)
-                      }}
-                    >
-                      <Pencil size={12} />
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`Excluir ${shelf.name}`}
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        void deleteShelf(shelf)
-                      }}
-                    >
-                      <Trash2 size={12} />
-                    </button>
-                  </div>
+
                 </div>
               ))}
             </nav>
@@ -1087,9 +1077,58 @@ export function App() {
 
           <section className="content">
             <div className="content-head">
-              <div>
+              <div className="library-heading">
                 <p className="eyebrow">biblioteca / {activeShelfName.toLowerCase()}</p>
-                <h1>{activeShelfName}</h1>
+                <div className="library-title-row">
+                  <h1>
+                    {activeShelf ? (
+                      editingShelf?.id === activeShelf.id ? (
+                        <input
+                          className="library-title-input"
+                          autoFocus
+                          aria-label="Nome da biblioteca"
+                          value={editingShelf.name}
+                          onFocus={event => event.currentTarget.select()}
+                          onChange={event => setEditingShelf({ id: activeShelf.id, name: event.target.value })}
+                          onBlur={event => void saveShelfTitle(activeShelf, event.currentTarget.value)}
+                          onKeyDown={event => {
+                            if (event.key === 'Enter') {
+                              event.preventDefault()
+                              event.currentTarget.blur()
+                            } else if (event.key === 'Escape') {
+                              event.preventDefault()
+                              event.stopPropagation()
+                              setEditingShelf(null)
+                            }
+                          }}
+                        />
+                      ) : (
+                        <button
+                          type="button"
+                          className="library-title-button"
+                          title="Clique para editar o nome da biblioteca"
+                          aria-label={`Renomear biblioteca ${activeShelf.name}`}
+                          onClick={() => setEditingShelf({ id: activeShelf.id, name: activeShelf.name })}
+                          disabled={isProcessing}
+                        >
+                          {activeShelf.name}
+                        </button>
+                      )
+                    ) : activeShelfName}
+                  </h1>
+                  {activeShelf && (
+                    <button
+                      type="button"
+                      className="library-delete-button"
+                      title="Excluir biblioteca"
+                      aria-label={`Excluir biblioteca ${activeShelf.name}`}
+                      onClick={() => void deleteShelf(activeShelf)}
+                      disabled={isProcessing}
+                    >
+                      <Trash2 size={18} />
+                    </button>
+                  )}
+                </div>
               </div>
               <div className="content-actions">
                 <button
@@ -1499,6 +1538,18 @@ export function App() {
         </nav>
       </footer>
 
+      {localFolderRequired && (
+        <dialog ref={requiredFolderDialogRef} className="modal-backdrop" style={{ width: '100vw', height: '100vh', maxWidth: 'none', maxHeight: 'none', margin: 0, padding: 0, border: 0, color: 'inherit' }} onCancel={event => event.preventDefault()} aria-label="Selecionar pasta local obrigatória">
+          <div className="settings-modal-dialog">
+            <div className="settings-modal-header"><h2>Selecione a pasta da biblioteca</h2></div>
+            <div className="settings-tab-panel">
+              <p>Escolha onde os modelos devem ser salvos para começar a usar a Prateleira 3D.</p>
+              <LocalModelFolderSettings disabled={isProcessing} onDataRestored={reloadAllData} onConfigured={() => setLocalFolderRequired(false)} />
+            </div>
+          </div>
+        </dialog>
+      )}
+
       {/* Global Settings Modal */}
       {/* Keep operation owners mounted when their dialogs are hidden. */}
         <GlobalSettingsModal
@@ -1569,7 +1620,7 @@ export function App() {
         />
       )}
 
-      {/* Shelf Create/Rename Dialog */}
+      {/* Shelf Create Dialog */}
       {shelfDialog && (
         <div className="dialog-backdrop" role="presentation">
           <form
@@ -1580,7 +1631,7 @@ export function App() {
             }}
           >
             <span className="eyebrow">biblioteca</span>
-            <h2>{shelfDialog.mode === 'create' ? 'Nova prateleira' : 'Renomear prateleira'}</h2>
+            <h2>Nova biblioteca</h2>
             <input
               autoFocus
               value={shelfName}

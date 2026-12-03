@@ -1,8 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { disconnectGoogle, getStoredUser, runDriveDeletionWithReconnect, saveStoredUser, trashModelBackup } from './googleDriveService'
+import { restoreMetadataOnlyFromDrive, disconnectGoogle, getStoredUser, runDriveDeletionWithReconnect, saveStoredUser, trashModelBackup } from './googleDriveService'
 
-vi.mock('../../storage/db', () => ({ shelfDatabase: {} }))
-vi.mock('../../storage/localModelFolder', () => ({}))
+const local = vi.hoisted(() => ({
+  requireFolder: vi.fn(async () => undefined),
+  saveCatalog: vi.fn(async () => undefined),
+  get: vi.fn(async () => undefined), put: vi.fn(async () => undefined), shelves: vi.fn(async () => undefined),
+}))
+vi.mock('../../storage/db', () => ({ shelfDatabase: { models: { get: local.get, put: local.put }, shelves: { bulkPut: local.shelves } } }))
+vi.mock('../../storage/localModelFolder', () => ({ requireLocalModelFolder: local.requireFolder, saveLocalCatalog: local.saveCatalog }))
 
 describe('trashModelBackup', () => {
   beforeEach(() => {
@@ -13,6 +18,7 @@ describe('trashModelBackup', () => {
       setItem: (key: string, value: string) => storage.set(key, value),
       removeItem: (key: string) => storage.delete(key),
     })
+    vi.clearAllMocks()
     disconnectGoogle()
     storage.set('prateleira_gdrive_client_id', 'test-client')
     storage.set('prateleira_gdrive_access_token', 'test-token')
@@ -22,6 +28,29 @@ describe('trashModelBackup', () => {
   afterEach(() => {
     disconnectGoogle()
     vi.unstubAllGlobals()
+  })
+
+  it('persists the local JSON after a light Drive sync and before reporting completion', async () => {
+    saveStoredUser({ email: 'owner@example.test' })
+    const config = { models: [{ id: 'chair', name: 'Cadeira', format: 'glb', tags: [] }], shelves: [{ id: 'shelf', name: 'Sala', modelIds: ['chair'] }] }
+    vi.stubGlobal('fetch', async (rawUrl: string) => {
+      const url = new URL(rawUrl)
+      const query = url.searchParams.get('q') ?? ''
+      if (query.startsWith("name='Prateleira 3D'")) return Response.json({ files: [{ id: 'root' }] })
+      if (query.startsWith("name='models'")) return Response.json({ files: [{ id: 'models' }] })
+      if (query.startsWith("'root' in parents")) return Response.json({ files: [{ id: 'config', name: 'config.json' }] })
+      if (query.startsWith("'models' in parents")) return Response.json({ files: [{ id: 'binary', name: 'chair.glb' }] })
+      if (url.pathname === '/drive/v3/files/config') return Response.json(config)
+      throw new Error(`Unexpected request: ${url}`)
+    })
+    const progress = vi.fn()
+    await restoreMetadataOnlyFromDrive({ onProgress: progress })
+    expect(local.requireFolder).toHaveBeenCalledOnce()
+    expect(local.put).toHaveBeenCalledWith(expect.objectContaining({ id: 'chair', inCloud: true, driveFileId: 'binary' }))
+    expect(local.saveCatalog).toHaveBeenCalledOnce()
+    expect(local.saveCatalog.mock.invocationCallOrder[0]).toBeGreaterThan(local.shelves.mock.invocationCallOrder[0])
+    expect(progress.mock.lastCall?.[0].phase).toBe('complete')
+    expect(progress.mock.invocationCallOrder.at(-1)).toBeGreaterThan(local.saveCatalog.mock.invocationCallOrder[0])
   })
 
   it('removes the model from the manifest and sends only its backup files to the trash', async () => {

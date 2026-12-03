@@ -3,6 +3,8 @@ import {
   copyModelToLocalFolder,
   deleteModelFromLocalFolder,
   getLocalModelFolder,
+  requireLocalModelFolder,
+  syncNativeLocalFolder,
   getLocalStorageSummary,
   selectLocalModelFolder,
   syncLocalModelFolder,
@@ -39,6 +41,7 @@ vi.mock('dexie', () => ({ liveQuery: () => ({ subscribe: tables.observe }) }))
 describe('local model folder', () => {
   const files = new Map<string, Blob>()
   const models = new Map<string, StoredModel>()
+  const modelFiles = new Map<string, Blob>()
   const legacyFiles = new Map<string, Blob>()
   function directory(entries: Map<string, Blob>) {
     return {
@@ -68,6 +71,7 @@ describe('local model folder', () => {
     queryPermission: vi.fn<() => Promise<PermissionState>>(),
     isSameEntry: vi.fn(),
     getDirectoryHandle: vi.fn(async (_name: string, _options?: { create?: boolean }) => {
+      if (_name === 'models') return directory(modelFiles)
       if (!legacyFiles.size) throw new DOMException('Missing folder', 'NotFoundError')
       return directory(legacyFiles)
     }),
@@ -75,10 +79,13 @@ describe('local model folder', () => {
 
   beforeEach(() => {
     vi.stubGlobal('localStorage', { getItem: () => null, setItem: vi.fn() })
+    tables.invoke.mockReset()
+    tables.invoke.mockImplementation(async (command) => command === 'get_local_library_root' ? 'C:\\Library' : undefined)
     tables.shelves.toArray.mockResolvedValue([])
     tables.shelves.count.mockResolvedValue(0)
     tables.shelves.get.mockResolvedValue(undefined)
     files.clear()
+    modelFiles.clear()
     legacyFiles.clear()
     models.clear()
     let saved: FolderRecord | undefined
@@ -93,7 +100,7 @@ describe('local model folder', () => {
     tables.models.get.mockImplementation(async (id) => models.get(id))
     tables.models.put.mockImplementation(async (entry) => { models.set(entry.id, entry); return entry.id })
     tables.models.toCollection.mockImplementation(() => ({ primaryKeys: async () => [...models.keys()] }))
-    vi.stubGlobal('window', { showDirectoryPicker: vi.fn(async () => chosenFolder) })
+    vi.stubGlobal('window', Object.assign(new EventTarget(), { showDirectoryPicker: vi.fn(async () => chosenFolder) }))
     vi.stubGlobal('navigator', {})
     chosenFolder.queryPermission.mockResolvedValue('granted')
     chosenFolder.isSameEntry.mockImplementation(async (other) => other === chosenFolder)
@@ -111,14 +118,30 @@ describe('local model folder', () => {
     const handle = await selectLocalModelFolder()
     expect(await getLocalModelFolder()).toBe(handle)
     await expect(syncLocalModelFolder(handle)).resolves.toEqual({ copied: 1, imported: 0, failed: 0 })
-    expect(await files.get('existing.glb')?.text()).toBe('existing bytes')
-    expect(files.has('cloud.glb')).toBe(false)
+    expect(await modelFiles.get('existing.glb')?.text()).toBe('existing bytes')
+    expect(modelFiles.has('cloud.glb')).toBe(false)
+    expect(files.has('existing.glb')).toBe(false)
+    expect(files.has('config.json')).toBe(true)
     expect(chosenFolder.getDirectoryHandle).toHaveBeenCalledWith('Prateleira 3D', { create: false })
-    expect(chosenFolder.getDirectoryHandle).not.toHaveBeenCalledWith(expect.anything(), { create: true })
+    expect(chosenFolder.getDirectoryHandle).toHaveBeenCalledWith('models', { create: true })
 
     models.set('new', model('new', new Blob(['new bytes'])))
     await expect(copyModelToLocalFolder('new')).resolves.toBe(true)
-    expect(await files.get('new.glb')?.text()).toBe('new bytes')
+    expect(await modelFiles.get('new.glb')?.text()).toBe('new bytes')
+  })
+
+  it('prefers models/ over legacy flat files and keeps config.json at the root', async () => {
+    models.clear()
+    modelFiles.set('same.glb', new Blob(['current']))
+    files.set('same.glb', new Blob(['legacy']))
+    files.set('config.json', new Blob([JSON.stringify({ version: 1,
+      globalSettings: { theme: 'dark', viewer: {} }, shelves: [], models: [{ ...model('same'), name: 'Current name' }],
+    })]))
+    await syncLocalModelFolder(await selectLocalModelFolder())
+    expect(await models.get('same')?.file?.text()).toBe('current')
+    expect(models.get('same')?.name).toBe('Current name')
+    expect(modelFiles.has('config.json')).toBe(false)
+    expect(await files.get('same.glb')?.text()).toBe('legacy')
   })
 
   it('restores a library on another URL from existing files without duplicating models', async () => {
@@ -132,7 +155,7 @@ describe('local model folder', () => {
     await expect(syncLocalModelFolder(handle)).resolves.toEqual({ copied: 1, imported: 0, failed: 0 })
   })
 
-  it('recovers legacy nested files and metadata into the selected folder without creating directories', async () => {
+  it('recovers legacy nested files and metadata into the selected folder into models/ while keeping old copies', async () => {
     models.clear()
     legacyFiles.set('old.glb', new Blob(['old binary']))
     legacyFiles.set('config.json', new Blob([JSON.stringify({ version: 1,
@@ -140,12 +163,12 @@ describe('local model folder', () => {
       models: [{ ...model('old'), name: 'Modelo antigo' }],
     })]))
     await expect(syncLocalModelFolder(await selectLocalModelFolder())).resolves.toEqual({ copied: 1, imported: 1, failed: 0 })
-    expect(await files.get('old.glb')!.text()).toBe('old binary')
+    expect(await modelFiles.get('old.glb')!.text()).toBe('old binary')
     expect(JSON.parse(await files.get('config.json')!.text()).models[0].name).toBe('Modelo antigo')
     expect(legacyFiles.has('old.glb')).toBe(true)
-    expect(chosenFolder.getDirectoryHandle).not.toHaveBeenCalledWith(expect.anything(), { create: true })
+    expect(chosenFolder.getDirectoryHandle).toHaveBeenCalledWith('models', { create: true })
     await deleteModelFromLocalFolder(model('old'))
-    expect(files.has('old.glb')).toBe(false)
+    expect(modelFiles.has('old.glb')).toBe(false)
     expect(legacyFiles.has('old.glb')).toBe(false)
   })
 
@@ -154,7 +177,7 @@ describe('local model folder', () => {
     files.set('model.glb', new Blob(['model']))
     files.set('config.json', new Blob(['{}']))
     await expect(getLocalStorageSummary()).resolves.toEqual({ path: 'Modelos', sizeBytes: 7, modelCount: 1 })
-    expect(chosenFolder.getDirectoryHandle).not.toHaveBeenCalled()
+    expect(chosenFolder.getDirectoryHandle).toHaveBeenCalledWith('models', { create: false })
   })
 
   it('writes Drive-compatible metadata and updates names and deletions without serializing binary data', async () => {
@@ -173,26 +196,25 @@ describe('local model folder', () => {
 
   it('automatically saves database and settings changes while protecting an initially empty library', async () => {
     vi.useFakeTimers()
-    vi.stubGlobal('window', Object.assign(new EventTarget(), { location: { hostname: 'localhost' } }))
-    const fetchMock = vi.fn(async () => new Response(null, { status: 204 }))
-    vi.stubGlobal('fetch', fetchMock)
+    await selectLocalModelFolder()
+    const write = vi.spyOn(chosenFolder, 'getFileHandle')
     const onError = vi.fn()
     const stop = watchLocalCatalog(onError)
     const observer = (tables.observe.mock.calls[0] as unknown as [{ next: (data: { models: StoredModel[]; shelves: [] }) => void }])[0]
     observer.next({ models: [], shelves: [] })
     await vi.advanceTimersByTimeAsync(250)
-    expect(fetchMock).not.toHaveBeenCalled()
+    expect(write).not.toHaveBeenCalled()
     observer.next({ models: [...models.values()], shelves: [] })
     await vi.advanceTimersByTimeAsync(250)
-    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(write).toHaveBeenCalledTimes(1)
     window.dispatchEvent(new Event('prateleira-settings-saved'))
     await vi.advanceTimersByTimeAsync(250)
-    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(write).toHaveBeenCalledTimes(2)
     expect(onError).not.toHaveBeenCalled()
     stop()
     window.dispatchEvent(new Event('prateleira-settings-saved'))
     await vi.advanceTimersByTimeAsync(250)
-    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(write).toHaveBeenCalledTimes(2)
   })
 
   it('restores metadata, shelves and settings from config.json in an empty library', async () => {
@@ -214,7 +236,7 @@ describe('local model folder', () => {
     files.set('config.json', new Blob(['invalid JSON']))
     await expect(syncLocalModelFolder(await selectLocalModelFolder())).rejects.toThrow()
     expect(await files.get('config.json')!.text()).toBe('invalid JSON')
-    expect(files.has('existing.glb')).toBe(false)
+    expect(modelFiles.has('existing.glb')).toBe(false)
   })
 
   it('reports permission loss without replacing the manifest', async () => {
@@ -256,14 +278,15 @@ describe('local model folder', () => {
     expect(JSON.parse(await files.get('config.json')!.text()).models).toHaveLength(1)
   })
 
-  it('saves the manifest in the default localhost folder and reports write errors', async () => {
-    vi.stubGlobal('window', { location: { hostname: 'localhost' } })
-    const fetchMock = vi.fn(async () => new Response(null, { status: 204 }))
+  it('requires a selected folder and never writes to a default server destination', async () => {
+    const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)
+    await expect(requireLocalModelFolder()).rejects.toThrow('Selecione')
+    await expect(copyModelToLocalFolder('existing')).resolves.toBe(false)
     await saveLocalCatalog()
-    expect(fetchMock).toHaveBeenCalledWith('/api/local-models/config.json', expect.objectContaining({ method: 'PUT' }))
-    fetchMock.mockResolvedValue(new Response(null, { status: 500 }))
-    await expect(saveLocalCatalog()).rejects.toThrow('config.json')
+    expect(fetchMock).not.toHaveBeenCalled()
+    await selectLocalModelFolder()
+    await expect(requireLocalModelFolder()).resolves.toBeUndefined()
   })
 
   it('updates the desktop catalog through the dedicated command', async () => {
@@ -298,8 +321,8 @@ describe('local model folder', () => {
     tables.localFolders.get.mockResolvedValue({ id: 'models', handle: selected as unknown as FileSystemDirectoryHandle })
     chosenFolder.getDirectoryHandle.mockClear()
     await syncLocalModelFolder(selected as unknown as Awaited<ReturnType<typeof selectLocalModelFolder>>)
-    expect(chosenFolder.getDirectoryHandle).not.toHaveBeenCalledWith(expect.anything(), { create: true })
-    expect(files.has('existing.glb')).toBe(true)
+    expect(chosenFolder.getDirectoryHandle).toHaveBeenCalledWith('models', { create: true })
+    expect(modelFiles.has('existing.glb')).toBe(true)
   })
 
   it('reports pending copies when access is lost and keeps files after unlinking', async () => {
@@ -307,37 +330,28 @@ describe('local model folder', () => {
     chosenFolder.queryPermission.mockResolvedValue('prompt')
     models.set('existing', model('existing', new Blob(['updated bytes'])))
     await expect(copyModelToLocalFolder('existing')).resolves.toBe(false)
-    expect(await files.get('existing.glb')?.text()).toBe('existing bytes')
+    expect(await modelFiles.get('existing.glb')?.text()).toBe('existing bytes')
 
     await unsetLocalModelFolder()
     expect(await getLocalModelFolder()).toBeUndefined()
-    await expect(copyModelToLocalFolder('existing')).resolves.toBe(true)
-    expect(await files.get('existing.glb')?.text()).toBe('existing bytes')
+    await expect(copyModelToLocalFolder('existing')).resolves.toBe(false)
+    expect(await modelFiles.get('existing.glb')?.text()).toBe('existing bytes')
   })
 
-  it('uses the default folder only for a cloud download on localhost with no folder selected', async () => {
-    vi.stubGlobal('window', { ...window, location: { hostname: 'localhost' } })
-    const fetchMock = vi.fn(async () => new Response(null, { status: 204 }))
-    vi.stubGlobal('fetch', fetchMock)
-
-    await copyModelToLocalFolder('existing')
-    expect(fetchMock).not.toHaveBeenCalled()
-    await expect(copyModelToLocalFolder('existing', { useDefaultFolder: true })).resolves.toBe(true)
-    expect(fetchMock).toHaveBeenCalledWith('/api/local-models/existing.glb', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/octet-stream' },
-      body: models.get('existing')?.file,
+  it('writes desktop models to the configured library and restores its catalog first', async () => {
+    vi.stubGlobal('window', Object.assign(new EventTarget(), { __TAURI_INTERNALS__: {} }))
+    tables.invoke.mockImplementation(async command => {
+      if (command === 'get_local_library_root') return 'C:\\Library'
+      if (command === 'write_local_model') return 'C:\\Library\\models\\native.glb'
+      if (command === 'read_local_library') return { catalog: JSON.stringify({ version: 1,
+        globalSettings: { theme: 'dark', viewer: {} }, shelves: [], models: [model('native')],
+      }), files: [{ name: 'native.glb', bytes: [1, 2, 3] }] }
     })
-
-    await selectLocalModelFolder()
-    await copyModelToLocalFolder('existing', { useDefaultFolder: true })
-    expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(files.has('existing.glb')).toBe(true)
-
-    await unsetLocalModelFolder()
-    vi.stubGlobal('window', { ...window, location: { hostname: 'prateleira.example' } })
-    await copyModelToLocalFolder('existing', { useDefaultFolder: true })
-    expect(fetchMock).toHaveBeenCalledTimes(1)
+    await syncNativeLocalFolder()
+    expect(models.get('native')?.file?.size).toBe(3)
+    expect(models.get('native')?.managedLocalPath).toBe('C:\\Library\\models\\native.glb')
+    expect(tables.invoke).toHaveBeenCalledWith('write_local_model', { fileName: 'native.glb', bytes: [1, 2, 3] })
+    expect(tables.invoke).toHaveBeenCalledWith('save_system_catalog', { content: expect.any(String) })
   })
 
   it('deletes model copies in both formats and preserves unrelated files', async () => {
@@ -346,6 +360,7 @@ describe('local model folder', () => {
     files.set('other.glb', new Blob(['other model']))
     await deleteModelFromLocalFolder(model('existing'))
     expect([...files.keys()]).toEqual(['config.json', 'other.glb'])
+    expect(modelFiles.has('existing.glb')).toBe(false)
     await expect(deleteModelFromLocalFolder(model('existing'))).resolves.toBeUndefined()
   })
 
@@ -355,7 +370,7 @@ describe('local model folder', () => {
     const removeFromLibrary = vi.fn()
     await expect(deleteModelFromLocalFolder(model('existing'), removeFromLibrary)).rejects.toThrow('Autorize a pasta local')
     expect(removeFromLibrary).not.toHaveBeenCalled()
-    expect(files.has('existing.glb')).toBe(true)
+    expect(modelFiles.has('existing.glb')).toBe(true)
   })
 
   it('deletes from the default folder even when a selected folder is also configured', async () => {
@@ -364,7 +379,7 @@ describe('local model folder', () => {
     vi.stubGlobal('fetch', fetchMock)
     await syncLocalModelFolder(await selectLocalModelFolder())
     await deleteModelFromLocalFolder(model('existing'))
-    expect(files.has('existing.glb')).toBe(false)
+    expect(modelFiles.has('existing.glb')).toBe(false)
     expect(fetchMock).toHaveBeenCalledWith('/api/local-models/existing.glb', { method: 'DELETE' })
     expect(fetchMock).toHaveBeenCalledWith('/api/local-models/existing.gltf', { method: 'DELETE' })
   })
@@ -389,7 +404,7 @@ describe('local model folder', () => {
     } } })
     const removeFromLibrary = vi.fn(async () => {
       expect(locked).toBe(true)
-      expect(files.has('existing.glb')).toBe(false)
+      expect(modelFiles.has('existing.glb')).toBe(false)
     })
     await deleteModelFromLocalFolder(model('existing'), removeFromLibrary)
     expect(removeFromLibrary).toHaveBeenCalledOnce()
@@ -398,12 +413,14 @@ describe('local model folder', () => {
   it('deletes only tracked native copies and retains the record when native deletion fails', async () => {
     vi.stubGlobal('window', { __TAURI_INTERNALS__: {} })
     await deleteModelFromLocalFolder(model('existing'))
-    expect(tables.invoke).not.toHaveBeenCalled()
+    expect(tables.invoke).toHaveBeenCalledWith('delete_local_model', { fileName: 'existing.glb' })
     const nativeModel = { ...model('existing'), managedLocalPath: 'C:\\Models\\existing.glb' }
-    tables.invoke.mockResolvedValueOnce(undefined)
     await deleteModelFromLocalFolder(nativeModel)
     expect(tables.invoke).toHaveBeenCalledWith('delete_system_model_file', { filePath: nativeModel.managedLocalPath })
-    tables.invoke.mockRejectedValueOnce(new Error('Arquivo em uso'))
+    tables.invoke.mockImplementation(async command => {
+      if (command === 'get_local_library_root') return 'C:\\Library'
+      if (command === 'delete_system_model_file') throw new Error('Arquivo em uso')
+    })
     const removeFromLibrary = vi.fn()
     await expect(deleteModelFromLocalFolder(nativeModel, removeFromLibrary)).rejects.toThrow('Arquivo em uso')
     expect(removeFromLibrary).not.toHaveBeenCalled()

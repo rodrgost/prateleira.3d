@@ -11,18 +11,100 @@ struct ImportedFileInfo {
     bytes: Vec<u8>,
 }
 
-fn get_app_models_directory(app: &tauri::AppHandle) -> Result<PathBuf, String> {
-    let base_dir = app
-        .path()
-        .document_dir()
-        .or_else(|_| app.path().app_data_dir())
-        .map_err(|e| e.to_string())?;
+fn root_setting_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join("local-library-root.json"))
+}
 
-    let models_dir = base_dir.join("Prateleira 3D").join("Modelos");
-    if !models_dir.exists() {
-        fs::create_dir_all(&models_dir).map_err(|e| e.to_string())?;
-    }
+#[tauri::command]
+async fn get_local_library_root(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    let path = root_setting_path(&app)?;
+    if !path.exists() { return Ok(None); }
+    serde_json::from_str(&fs::read_to_string(path).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+}
+
+fn get_library_root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    let path = root_setting_path(app)?;
+    let content = fs::read_to_string(path).map_err(|_| "Selecione a pasta local dos modelos para continuar".to_string())?;
+    let root: String = serde_json::from_str(&content).map_err(|e| e.to_string())?;
+    let directory = PathBuf::from(root);
+    if !directory.is_dir() { return Err("A pasta local não está disponível. Selecione a pasta novamente.".into()); }
+    Ok(directory)
+}
+
+#[tauri::command]
+async fn set_local_library_root(app: tauri::AppHandle, path: String) -> Result<(), String> {
+    let root = PathBuf::from(&path);
+    if !root.is_absolute() || !root.is_dir() { return Err("Selecione uma pasta existente".into()); }
+    fs::create_dir_all(root.join("models")).map_err(|e| e.to_string())?;
+    let setting = root_setting_path(&app)?;
+    fs::create_dir_all(setting.parent().ok_or("Caminho de configuração inválido")?).map_err(|e| e.to_string())?;
+    fs::write(setting, serde_json::to_string(&path).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+}
+
+fn get_app_models_directory(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    let models_dir = get_library_root(app)?.join("models");
+    fs::create_dir_all(&models_dir).map_err(|e| e.to_string())?;
     Ok(models_dir)
+}
+
+#[tauri::command]
+async fn write_local_model(app: tauri::AppHandle, file_name: String, bytes: Vec<u8>) -> Result<String, String> {
+    let path = Path::new(&file_name);
+    if path.file_name().and_then(|name| name.to_str()) != Some(file_name.as_str())
+        || !file_name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+        || !matches!(path.extension().and_then(|ext| ext.to_str()), Some("glb" | "gltf")) {
+        return Err("Nome de modelo inválido".into());
+    }
+    let directory = get_app_models_directory(&app)?;
+    let temporary = directory.join(format!("{}.tmp", file_name));
+    fs::write(&temporary, bytes).map_err(|e| e.to_string())?;
+    let destination = directory.join(file_name);
+    fs::rename(temporary, &destination).map_err(|e| e.to_string())?;
+    Ok(destination.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+async fn read_local_library(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
+    let root = get_library_root(&app)?;
+    let sources = [root.join("models"), root.clone(), root.join("Prateleira 3D"), root.join("Modelos")];
+    let mut catalog = None;
+    for source in [&root, &sources[2], &sources[3]] {
+        let path = source.join("config.json");
+        if path.is_file() {
+            catalog = Some(fs::read_to_string(path).map_err(|e| e.to_string())?);
+            break;
+        }
+    }
+    let mut files = Vec::new();
+    for source in sources {
+        if !source.is_dir() { continue; }
+        for entry in fs::read_dir(source).map_err(|e| e.to_string())? {
+            let entry = entry.map_err(|e| e.to_string())?;
+            if !entry.file_type().map_err(|e| e.to_string())?.is_file() { continue; }
+            let extension = entry.path().extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
+            if matches!(extension.as_str(), "glb" | "gltf") {
+                files.push(serde_json::json!({ "name": entry.file_name().to_string_lossy(), "bytes": fs::read(entry.path()).map_err(|e| e.to_string())? }));
+            }
+        }
+    }
+    Ok(serde_json::json!({ "catalog": catalog, "files": files }))
+}
+
+#[tauri::command]
+async fn delete_local_model(app: tauri::AppHandle, file_name: String) -> Result<(), String> {
+    if !file_name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+        || !matches!(Path::new(&file_name).extension().and_then(|ext| ext.to_str()), Some("glb" | "gltf")) {
+        return Err("Nome de modelo inválido".into());
+    }
+    let root = get_library_root(&app)?;
+    for source in [root.join("models"), root.clone(), root.join("Prateleira 3D"), root.join("Modelos")] {
+        match fs::remove_file(source.join(&file_name)) {
+            Ok(()) => (),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+            Err(error) => return Err(error.to_string()),
+        }
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -43,12 +125,12 @@ async fn get_system_models_storage(app: tauri::AppHandle) -> Result<serde_json::
         let extension = entry.path().extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
         if matches!(extension.as_str(), "glb" | "gltf") { model_count += 1; }
     }
-    Ok(serde_json::json!({ "path": dir.to_string_lossy(), "sizeBytes": size_bytes, "modelCount": model_count }))
+    Ok(serde_json::json!({ "path": get_library_root(&app)?.to_string_lossy(), "sizeBytes": size_bytes, "modelCount": model_count }))
 }
 
 #[tauri::command]
 async fn save_system_catalog(app: tauri::AppHandle, content: String) -> Result<(), String> {
-    let dir = get_app_models_directory(&app)?;
+    let dir = get_library_root(&app)?;
     // Use a sibling temporary file so a partial write never replaces the catalog.
     let temporary = dir.join("config.json.tmp");
     fs::write(&temporary, content).map_err(|e| e.to_string())?;
@@ -142,7 +224,9 @@ async fn delete_system_model_file(app: tauri::AppHandle, file_path: String) -> R
         .canonicalize()
         .map_err(|e| e.to_string())?;
     let extension = path.extension().and_then(|ext| ext.to_str()).unwrap_or("").to_ascii_lowercase();
-    if parent != directory || !matches!(extension.as_str(), "glb" | "gltf") {
+    let legacy_directory = app.path().document_dir().or_else(|_| app.path().app_data_dir())
+        .map_err(|e| e.to_string())?.join("Prateleira 3D").join("Modelos").canonicalize().ok();
+    if (parent != directory && legacy_directory.as_ref() != Some(&parent)) || !matches!(extension.as_str(), "glb" | "gltf") {
         return Err("O arquivo não pertence à pasta de modelos do aplicativo".into());
     }
     match fs::remove_file(path) {
@@ -232,6 +316,11 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             open_desktop_pet,
             focus_main_window,
+            get_local_library_root,
+            set_local_library_root,
+            write_local_model,
+            read_local_library,
+            delete_local_model,
             get_system_models_dir,
             get_system_models_storage,
             save_system_catalog,
