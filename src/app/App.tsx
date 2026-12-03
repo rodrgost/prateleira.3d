@@ -30,7 +30,7 @@ import { generateModelThumbnail } from '../domain/thumbnail'
 import { rotateGlbModel } from '../domain/modelTransform'
 import type { GlobalSettings, ModelAsset, Shelf, ShelfViewerSettings, SortOption } from '../domain/types'
 import { shelfDatabase } from '../storage/db'
-import { copyModelToLocalFolder, deleteModelFromLocalFolder } from '../storage/localModelFolder'
+import { copyModelToLocalFolder, deleteModelFromLocalFolder, getLocalStorageSummary, type LocalStorageSummary } from '../storage/localModelFolder'
 import {
   getStoredGlobalSettings,
   resolveViewerSettings,
@@ -97,6 +97,7 @@ export function App() {
   const [thumbnailUrls, setThumbnailUrls] = useState<Record<string, string>>({})
   const [shelfDialog, setShelfDialog] = useState<{ mode: 'create' | 'rename'; shelf?: Shelf } | null>(null)
   const [shelfName, setShelfName] = useState('')
+  const [localStorageSummary, setLocalStorageSummary] = useState<LocalStorageSummary>({ path: 'Consultando armazenamento…' })
   const [storageUsed, setStorageUsed] = useState('calculando')
 
   const [editingModelId, setEditingModelId] = useState<string | null>(null)
@@ -176,6 +177,14 @@ export function App() {
     }
     void updateStorage()
   }, [models])
+
+  useEffect(() => {
+    let cancelled = false
+    void getLocalStorageSummary()
+      .then((summary) => { if (!cancelled) setLocalStorageSummary(summary) })
+      .catch(() => { if (!cancelled) setLocalStorageSummary({ path: 'Armazenamento local', note: 'Não foi possível consultar. Confira a pasta nas configurações.' }) })
+    return () => { cancelled = true }
+  }, [models, showGlobalSettingsModal])
 
   // ESC key handler
   useEffect(() => {
@@ -425,7 +434,9 @@ export function App() {
 
       let targetModels: ModelAsset[] = []
       if (shelfId === 'all') {
-        targetModels = unassignedModels.length > 0 ? unassignedModels : models
+        targetModels = models
+      } else if (shelfId === 'unassigned') {
+        targetModels = unassignedModels
       } else if (targetShelf) {
         if (targetShelf.modelIds && targetShelf.modelIds.length > 0) {
           const idMap = new Map(models.map((m) => [m.id, m]))
@@ -618,6 +629,9 @@ export function App() {
 
     if (shelfId === 'all') {
       targetShelf = undefined
+      targetShelfName = 'Todos os modelos'
+      targetModels = models
+    } else if (shelfId === 'unassigned') {
       targetShelfName = 'Sem biblioteca'
       targetModels = unassignedModels
     } else {
@@ -674,7 +688,7 @@ export function App() {
 
   // Shelf settings handlers
   async function handleUpdateShelfSettings(shelfId: string, updates: ShelfViewerSettings) {
-    if (shelfId === 'all') {
+    if (shelfId === 'all' || shelfId === 'unassigned') {
       const updatedGlobal: GlobalSettings = {
         ...globalSettings,
         viewer: { ...globalSettings.viewer, ...updates },
@@ -771,6 +785,8 @@ export function App() {
 
   const activeShelf = shelves.find((shelf) => shelf.id === activeShelfId)
 
+  const activeShelfName = activeShelf?.name ?? (activeShelfId === 'all' ? 'Todos os modelos' : 'Sem biblioteca')
+
   const unassignedModels = useMemo(() => {
     return models.filter((m) => {
       const hasValidShelfId = Boolean(m.shelfId && shelves.some((s) => s.id === m.shelfId))
@@ -784,6 +800,8 @@ export function App() {
     let list: ModelAsset[] = []
 
     if (activeShelfId === 'all') {
+      list = [...models]
+    } else if (activeShelfId === 'unassigned') {
       list = [...unassignedModels]
     } else if (activeShelf) {
       if (activeShelf.modelIds && activeShelf.modelIds.length > 0) {
@@ -973,6 +991,15 @@ export function App() {
                 onClick={() => setActiveShelfId('all')}
               >
                 <Library size={17} />
+                <span>Todos os modelos</span>
+                <b>{models.length}</b>
+              </button>
+              <button
+                type="button"
+                className={`shelf-link ${activeShelfId === 'unassigned' ? 'active' : ''}`}
+                onClick={() => setActiveShelfId('unassigned')}
+              >
+                <Library size={17} />
                 <span>Sem biblioteca</span>
                 <b>{unassignedModels.length}</b>
               </button>
@@ -985,8 +1012,8 @@ export function App() {
                     onClick={() => setActiveShelfId(shelf.id)}
                   >
                     <FolderPlus size={17} />
-                    <span>{shelf.name}</span>
-                    <b>{shelf.modelIds?.length || 0}</b>
+                    <span title={shelf.name}>{shelf.name}</span>
+                    <b>{models.filter((model) => model.shelfId === shelf.id || shelf.modelIds?.includes(model.id)).length}</b>
                   </button>
                   <div className="shelf-actions">
                     <button
@@ -1041,10 +1068,14 @@ export function App() {
 
               <div className="sidebar-storage-block">
                 <span className="storage-label">armazenamento local</span>
-                <div className="storage-track">
-                  <span />
-                </div>
-                <span className="storage-value">{storageUsed} · limite 250 MB</span>
+                <span className="storage-path" title={localStorageSummary.path}>{localStorageSummary.path}</span>
+                {localStorageSummary.sizeBytes !== undefined && (
+                  <span className="storage-value">
+                    <strong>{formatBytes(localStorageSummary.sizeBytes)}</strong>
+                    <span>{localStorageSummary.modelCount} {localStorageSummary.modelCount === 1 ? 'modelo' : 'modelos'}</span>
+                  </span>
+                )}
+                {localStorageSummary.note && <span className="storage-note">{localStorageSummary.note}</span>}
               </div>
             </div>
           </aside>
@@ -1052,8 +1083,8 @@ export function App() {
           <section className="content">
             <div className="content-head">
               <div>
-                <p className="eyebrow">biblioteca / {(activeShelf?.name ?? 'sem biblioteca').toLowerCase()}</p>
-                <h1>{activeShelf?.name ?? 'Sem biblioteca'}</h1>
+                <p className="eyebrow">biblioteca / {activeShelfName.toLowerCase()}</p>
+                <h1>{activeShelfName}</h1>
               </div>
               <div className="content-actions">
                 <button
@@ -1083,7 +1114,7 @@ export function App() {
 
             <ShelfSettingsBar
               shelf={activeShelf}
-              isAllShelf={activeShelfId === 'all'}
+              isAllShelf={activeShelfId === 'all' || activeShelfId === 'unassigned'}
               isProcessing={isProcessing}
               globalViewerSettings={globalSettings.viewer}
               onUpdateSettings={(newViewerSettings) => handleUpdateShelfSettings(activeShelfId, newViewerSettings)}
@@ -1183,12 +1214,12 @@ export function App() {
                   <Upload size={28} />
                 </div>
                 <h2>
-                  {activeShelfId === 'all' && models.length > 0
+                  {activeShelfId === 'unassigned' && models.length > 0
                     ? 'Nenhum modelo sem biblioteca'
                     : 'Sua biblioteca 3D começa aqui'}
                 </h2>
                 <p>
-                  {activeShelfId === 'all' && models.length > 0
+                  {activeShelfId === 'unassigned' && models.length > 0
                     ? 'Todos os seus modelos 3D estão organizados em prateleiras. Importe ou desvincule modelos para exibi-los aqui.'
                     : 'Adicione modelos GLB ou glTF para montar sua galeria com visualização vertical e detalhada.'}
                 </p>

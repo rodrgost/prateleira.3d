@@ -32,6 +32,21 @@ async fn get_system_models_dir(app: tauri::AppHandle) -> Result<String, String> 
 }
 
 #[tauri::command]
+async fn get_system_models_storage(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
+    let dir = get_app_models_directory(&app)?;
+    let mut size_bytes: u64 = 0;
+    let mut model_count: u64 = 0;
+    for entry in fs::read_dir(&dir).map_err(|e| e.to_string())? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        if !entry.file_type().map_err(|e| e.to_string())?.is_file() { continue; }
+        size_bytes += entry.metadata().map_err(|e| e.to_string())?.len();
+        let extension = entry.path().extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
+        if matches!(extension.as_str(), "glb" | "gltf") { model_count += 1; }
+    }
+    Ok(serde_json::json!({ "path": dir.to_string_lossy(), "sizeBytes": size_bytes, "modelCount": model_count }))
+}
+
+#[tauri::command]
 async fn open_system_models_dir(app: tauri::AppHandle) -> Result<(), String> {
     let dir = get_app_models_directory(&app)?;
     #[cfg(target_os = "windows")]
@@ -209,6 +224,7 @@ pub fn run() {
             open_desktop_pet,
             focus_main_window,
             get_system_models_dir,
+            get_system_models_storage,
             open_system_models_dir,
             process_import_file,
             save_bytes_to_system_folder,

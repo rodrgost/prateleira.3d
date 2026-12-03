@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { createWriteStream } from 'node:fs'
-import { lstat, mkdir, rename, rm } from 'node:fs/promises'
+import { lstat, mkdir, readdir, rename, rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
@@ -18,7 +18,7 @@ function isSameOriginLocalRequest(req) {
   return Boolean(
     localPort && remoteAddress && [...loopbackHosts, '::ffff:127.0.0.1'].includes(remoteAddress)
     && host && hosts.includes(host)
-    && req.headers.origin === `http://${host}`
+    && (req.headers.origin === `http://${host}` || (req.method === 'GET' && !req.headers.origin))
     && req.headers['sec-fetch-site'] === 'same-origin',
   )
 }
@@ -43,6 +43,27 @@ export function localModelStorage(directory = join(homedir(), 'prateleira.3d')) 
 async function storeLocalModel(req, res, name, directory) {
   if (!isSameOriginLocalRequest(req)) {
     res.writeHead(403).end()
+    return
+  }
+  if (req.method === 'GET' && name === '') {
+    try {
+      let sizeBytes = 0
+      let modelCount = 0
+      const entries = await readdir(directory, { withFileTypes: true }).catch((error) => {
+        if (error.code === 'ENOENT') return []
+        throw error
+      })
+      for (const entry of entries) {
+        if (!entry.isFile()) continue
+        const info = await lstat(join(directory, entry.name))
+        sizeBytes += info.size
+        if (/\.(glb|gltf)$/i.test(entry.name)) modelCount++
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
+        .end(JSON.stringify({ path: directory, sizeBytes, modelCount }))
+    } catch {
+      res.writeHead(500).end()
+    }
     return
   }
   if (!['PUT', 'DELETE'].includes(req.method) || !/^[a-zA-Z0-9_-]{1,128}\.(glb|gltf)$/.test(name) || windowsDeviceName.test(name)) {

@@ -10,6 +10,56 @@ const directoryKey = 'models'
 const subfolderName = 'Prateleira 3D'
 const writablePermission = { mode: 'readwrite' } as const
 
+export interface LocalStorageSummary {
+  path: string
+  sizeBytes?: number
+  modelCount?: number
+  note?: string
+}
+
+export async function getLocalStorageSummary(): Promise<LocalStorageSummary> {
+  const handle = await getLocalModelFolder()
+  if (handle) {
+    const path = `${handle.name}/${subfolderName}`
+    if (await handle.queryPermission(writablePermission) !== 'granted') {
+      return { path, note: 'Autorize a pasta nas configurações para consultar.' }
+    }
+    let directory: FileSystemDirectoryHandle
+    try {
+      directory = await handle.getDirectoryHandle(subfolderName)
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'NotFoundError') return { path, sizeBytes: 0, modelCount: 0 }
+      throw error
+    }
+    let sizeBytes = 0
+    let modelCount = 0
+    const files = directory as FileSystemDirectoryHandle & { values(): AsyncIterable<FileSystemHandle> }
+    for await (const entry of files.values()) {
+      if (entry.kind !== 'file') continue
+      const file = await (entry as FileSystemFileHandle).getFile()
+      sizeBytes += file.size
+      if (/\.(glb|gltf)$/i.test(file.name)) modelCount++
+    }
+    return { path, sizeBytes, modelCount }
+  }
+  if (isTauriEnvironment()) {
+    const { invoke } = await import('@tauri-apps/api/core')
+    return invoke<LocalStorageSummary>('get_system_models_storage')
+  }
+  if (canUseDefaultModelFolder()) {
+    const response = await fetch('/api/local-models/', { cache: 'no-store' })
+    if (!response.ok) throw new Error('Não foi possível consultar a pasta local.')
+    return response.json()
+  }
+  const models = await shelfDatabase.models.toArray()
+  return {
+    path: 'Neste navegador · IndexedDB',
+    sizeBytes: models.reduce((total, model) => total + (model.file?.size ?? 0) + (model.thumbnail?.size ?? 0), 0),
+    modelCount: models.filter((model) => model.file).length,
+    note: 'Selecione uma pasta nas configurações para manter cópias locais.',
+  }
+}
+
 export function supportsLocalModelFolder(): boolean {
   return typeof window !== 'undefined' && 'showDirectoryPicker' in window
     && typeof window.showDirectoryPicker === 'function'
