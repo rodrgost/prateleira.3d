@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="Como o Prateleira 3D utiliza e armazena dados, arquivos e credenciais nas integrações opcionais." />
+  <title>Política de Privacidade | Prateleira 3D</title>
+  <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
+  <link rel="stylesheet" href="/legal.css" />
+</head>
+<body>
+  <a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
+  <header>
+    <a class="brand" href="/" aria-label="Prateleira 3D — início">prateleira<span>.3d</span></a>
+    <a href="/">Voltar ao aplicativo</a>
+  </header>
+  <main id="conteudo">
+    <p class="eyebrow">Informações legais</p>
+    <h1>Política de Privacidade</h1>
+    <p class="updated">Última atualização: <time datetime="2026-12-03">3 de dezembro de 2026</time></p>
+    <p>Esta política explica o tratamento de dados no Prateleira 3D, aplicativo para organizar, visualizar, editar e gerar modelos 3D. O responsável pelo aplicativo é Rodrigo Soares Teixeira, com contato em <a href="mailto:rodrgost@gmail.com">rodrgost@gmail.com</a>.</p>
+    <div class="summary"><strong>Sua biblioteca fica no dispositivo.</strong> O uso básico não exige uma conta. Google Drive e geração por inteligência artificial são opcionais e envolvem o envio de dados aos serviços escolhidos por você.</div>
+    <nav aria-label="Nesta página">
+      <ul>
+        <li><a href="#dados">Dados e finalidades</a></li>
+        <li><a href="#integracoes">Google Drive e inteligência artificial</a></li>
+        <li><a href="#armazenamento">Armazenamento, segurança e exclusão</a></li>
+        <li><a href="#direitos">Seus direitos e contato</a></li>
+      </ul>
+    </nav>
+    <section id="dados">
+      <h2>1. Dados e finalidades</h2>
+      <p>Para oferecer os recursos que você utiliza, o aplicativo trata:</p>
+      <ul>
+        <li><strong>Biblioteca:</strong> arquivos 3D, miniaturas, nomes, tags, prateleiras e configurações de visualização, para organizar e exibir sua coleção.</li>
+        <li><strong>Preferências:</strong> tema, ordenação, opções de importação e permissões de pasta, para manter suas escolhas no dispositivo.</li>
+        <li><strong>Conta Google, quando conectada:</strong> nome, e-mail, foto de perfil, identificadores de arquivos e pasta de backup, token de acesso e validade da sessão, para identificar a conta e permitir backup e restauração.</li>
+        <li><strong>Geração com IA, quando utilizada:</strong> imagem enviada, parâmetros de geração, identificador da tarefa e credenciais do provedor, para solicitar e recuperar o modelo gerado.</li>
+        <li><strong>Contato:</strong> nome, e-mail e informações que você enviar voluntariamente, para responder à sua solicitação.</li>
+      </ul>
+      <p>Os dados são usados para executar os recursos solicitados e atender contatos. Quando uma integração depende de autorização, você pode optar por não conectá-la e retirar o acesso posteriormente. Obrigações legais aplicáveis também podem exigir a conservação de determinadas informações.</p>
+    </section>
+    <section id="integracoes">
+      <h2>2. Google Drive e serviços de IA</h2>
+      <p>A conexão com Google solicita acesso ao perfil, e-mail e à permissão <code>drive.file</code>, destinada aos arquivos criados pelo aplicativo ou disponibilizados a ele. O backup pode incluir modelos, miniaturas, catálogo, prateleiras e preferências na sua conta do Drive. A restauração recupera esses dados. A exclusão de um modelo com o Drive conectado também pode atualizar o catálogo remoto e enviar seus arquivos de backup para a lixeira.</p>
+      <p>Os dados obtidos do Google são utilizados para a integração solicitada, sem venda, uso publicitário ou envio aos provedores de IA por essa integração. Você pode desconectar a conta nas configurações e revogar a autorização em <a href="https://myaccount.google.com/connections">Conexões da Conta Google</a>. Desconectar não apaga backups já existentes.</p>
+      <p>Ao gerar um modelo, a imagem e os parâmetros são enviados ao provedor escolhido: Hi3D, Meshy ou Tripo. As requisições web passam pelo servidor intermediário do aplicativo, que encaminha a comunicação e as credenciais necessárias ao provedor. As regras de retenção e uso dos dados nesses serviços são definidas por eles. Consulte suas políticas antes de enviar imagens pessoais ou confidenciais.</p>
+      <p>Os fornecedores de hospedagem e integrações podem processar dados técnicos de conexão, como endereço IP, horário e informações do navegador. A interface principal também solicita fontes ao Google Fonts. Serviços externos podem operar fora do Brasil, conforme suas próprias condições e políticas, incluindo a <a href="https://policies.google.com/privacy">Política de Privacidade do Google</a>.</p>
+    </section>
+    <section id="armazenamento">
+      <h2>3. Armazenamento e segurança</h2>
+      <p>A biblioteca é armazenada no navegador por meio de IndexedDB. Preferências, dados da conexão Google e credenciais de IA usam o armazenamento local. Credenciais e tokens não recebem criptografia adicional do aplicativo; proteja o acesso ao dispositivo e evite salvá-los em computadores compartilhados.</p>
+      <p>Quando configurada, uma pasta local recebe cópias dos modelos. Na execução em localhost, downloads do Drive também podem ser copiados para a pasta local padrão do servidor. Na versão desktop, arquivos podem ser salvos ou movidos para a pasta do aplicativo conforme sua escolha.</p>
+      <p>O armazenamento local mantém os dados até sua remoção ou limpeza pelo navegador ou sistema. A implementação atual não inclui ferramentas de publicidade ou análise de audiência. O armazenamento do navegador é utilizado para os recursos do aplicativo.</p>
+      <h2>4. Exclusão e cópias de segurança</h2>
+      <p>Você pode excluir modelos pela biblioteca e usar a opção de limpar os dados locais nas configurações. Para remover preferências, tokens e credenciais remanescentes, use também os controles de limpeza dos dados do site no navegador. As credenciais de IA podem ser removidas pela opção de esquecer credenciais de cada provedor.</p>
+      <p>A limpeza do navegador não apaga automaticamente arquivos em pastas do computador, backups no Drive ou dados mantidos pelos provedores de IA. Gerencie essas cópias nos respectivos destinos. A exclusão individual de modelos pode remover cópias locais vinculadas; ao desvincular uma pasta, seus arquivos permanecem no disco.</p>
+      <p>Mantenha cópias independentes dos arquivos importantes. Limpar os dados do navegador, trocar de dispositivo ou desinstalar o aplicativo pode causar perda da biblioteca local.</p>
+    </section>
+    <section id="direitos">
+      <h2>5. Seus direitos e contato</h2>
+      <p>Nos termos da <a href="https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13709compilado.htm">Lei Geral de Proteção de Dados Pessoais (LGPD)</a>, quando aplicável, você pode solicitar confirmação do tratamento, acesso e correção dos dados; anonimização, bloqueio ou eliminação nas hipóteses legais; informações sobre compartilhamento; portabilidade conforme regulamentação; e revogação do consentimento. Esses direitos podem estar sujeitos às condições e exceções previstas em lei.</p>
+      <p>Para exercer seus direitos ou esclarecer dúvidas, escreva para Rodrigo Soares Teixeira em <a href="mailto:rodrgost@gmail.com">rodrgost@gmail.com</a>. Poderemos solicitar as informações necessárias para verificar sua identidade e localizar os dados. Dados mantidos apenas no seu dispositivo precisam ser gerenciados nele; não envie senhas, tokens ou chaves de API por e-mail.</p>
+      <h2>6. Alterações desta política</h2>
+      <p>Esta página poderá ser atualizada para refletir mudanças nos recursos ou no tratamento de dados. A data acima identifica a versão disponível. Quando necessária, uma nova autorização será solicitada pelo fluxo correspondente.</p>
+    </section>
+  </main>
+  <footer><nav aria-label="Informações legais"><a href="/">Prateleira 3D</a><a href="/termos-de-servico.html">Termos de Serviço</a><a href="mailto:rodrgost@gmail.com">Contato</a></nav></footer>
+</body>
+</html>
