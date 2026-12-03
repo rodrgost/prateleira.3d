@@ -1,3 +1,4 @@
+import { createCatalogBackup } from '../../storage/catalogBackup'
 import type { GlobalSettings, ModelAsset } from '../../domain/types'
 import { shelfDatabase } from '../../storage/db'
 import { copyModelToLocalFolder } from '../../storage/localModelFolder'
@@ -657,23 +658,7 @@ export async function backupAllDataToDrive(options: {
     shelfDatabase.models.toArray(),
     shelfDatabase.shelves.toArray(),
   ])
-  const modelsMetadata: ModelAsset[] = storedModels.map((m) => ({
-    id: m.id,
-    name: m.name,
-    format: m.format,
-    sizeBytes: m.sizeBytes,
-    shelfId: m.shelfId,
-    tags: m.tags || [],
-    createdAt: m.createdAt,
-  }))
-
-  const backupConfig: GDriveBackupConfig = {
-    version: 1,
-    exportedAt: new Date().toISOString(),
-    globalSettings,
-    shelves,
-    models: modelsMetadata,
-  }
+  const backupConfig = createCatalogBackup(storedModels, shelves, globalSettings)
 
   // Find if config.json already exists in root folder
   const rootFiles = await listFilesInFolder(rootFolder.id, token)

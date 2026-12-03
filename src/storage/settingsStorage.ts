@@ -53,6 +53,9 @@ export function getStoredGlobalSettings(): GlobalSettings {
 export function saveStoredGlobalSettings(settings: GlobalSettings): void {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(settings))
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(new Event('prateleira-settings-saved'))
+    }
   } catch (err) {
     console.error('Failed to save global settings', err)
   }
