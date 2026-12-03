@@ -65,6 +65,32 @@ describe('default model folder on the local server', () => {
     expect(await readdir(directory)).toEqual(['chair.glb'])
   })
 
+  it('reports the actual folder, total bytes and model count without creating it', async () => {
+    const handler = middleware()!
+    async function summary() {
+      const req = {
+        url: '/api/local-models/', method: 'GET',
+        headers: { host: 'localhost:5173', origin: 'http://localhost:5173', 'sec-fetch-site': 'same-origin' },
+        socket: { localPort: 5173, remoteAddress: '127.0.0.1' },
+      } as unknown as IncomingMessage
+      return new Promise((resolve, reject) => {
+        const res = { writeHead: (status: number) => ({ end: (body: string) => {
+          if (status !== 200) return reject(new Error(`Status ${status}`))
+          resolve(JSON.parse(body))
+        } }) } as unknown as ServerResponse
+        handler(req, res, () => reject(new Error('Route was not handled')))
+      })
+    }
+    expect(await summary()).toEqual({ path: directory, sizeBytes: 0, modelCount: 0 })
+    await expect(stat(directory)).rejects.toMatchObject({ code: 'ENOENT' })
+    await put(handler, 'chair.glb', 'chair')
+    await put(handler, 'table.gltf', 'table')
+    expect(await summary()).toEqual({ path: directory, sizeBytes: 10, modelCount: 2 })
+    await put(handler, 'chair.glb', '', undefined, 'DELETE')
+    expect(await summary()).toEqual({ path: directory, sizeBytes: 5, modelCount: 1 })
+    await expect(put(handler, '', '', 'http://other.example', 'GET')).resolves.toBe(403)
+  })
+
   it('rejects other origins and unsafe filenames before creating the directory', async () => {
     const handler = middleware()!
     await expect(put(handler, 'chair.glb', 'model', 'http://other.example')).resolves.toBe(403)
