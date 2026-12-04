@@ -1,4 +1,5 @@
 import type { GlobalSettings, LibraryPreferences, Shelf, ShelfViewerSettings } from '../domain/types'
+import { normalizeGroundType } from '../domain/groundTexture'
 
 export const DEFAULT_VIEWER_SETTINGS: Required<ShelfViewerSettings> = {
   backgroundColor: '#141519',
@@ -8,6 +9,7 @@ export const DEFAULT_VIEWER_SETTINGS: Required<ShelfViewerSettings> = {
   groundType: 'image',
   groundTexture: '',
   autoRotate: false,
+  rotateGround: true,
   autoRotateSpeed: 2.0,
   lighting: 'studio',
 }
@@ -93,9 +95,10 @@ export function resolveViewerSettings(
     backgroundImage: shelfSettings?.backgroundImage ?? fallback.backgroundImage,
     backgroundBlur: shelfSettings?.backgroundBlur ?? fallback.backgroundBlur,
     showGround: shelfSettings?.showGround !== undefined ? shelfSettings.showGround : fallback.showGround,
-    groundType: (shelfSettings?.groundType ?? fallback.groundType) === 'none' ? 'none' : 'image',
+    groundType: normalizeGroundType(shelfSettings?.groundType ?? fallback.groundType),
     groundTexture: shelfSettings?.groundTexture ?? fallback.groundTexture,
     autoRotate: shelfSettings?.autoRotate !== undefined ? shelfSettings.autoRotate : fallback.autoRotate,
+    rotateGround: shelfSettings?.rotateGround ?? fallback.rotateGround,
     autoRotateSpeed: shelfSettings?.autoRotateSpeed !== undefined ? shelfSettings.autoRotateSpeed : fallback.autoRotateSpeed,
     lighting: shelfSettings?.lighting || fallback.lighting,
   }

@@ -17,6 +17,8 @@ import { fitBackgroundImage, loadBackgroundImage } from './backgroundImage'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import type { ShelfViewerSettings } from './types'
 import { GROUND_OFFSET, GROUND_SIZE, loadGroundTexture } from './groundTexture'
+import { createGroundMirror, disposeGroundMirror } from './groundMirror'
+import type { Reflector } from 'three/examples/jsm/objects/Reflector.js'
 
 const THUMBNAIL_WIDTH = 512
 const THUMBNAIL_HEIGHT = 680
@@ -33,6 +35,7 @@ export async function generateModelThumbnail(
   let backgroundTexture: Texture | undefined
   let groundTexture: Texture | undefined
   let ground: Mesh<PlaneGeometry, MeshBasicMaterial> | undefined
+  let mirror: Reflector | undefined
 
   try {
     const gltf = await new GLTFLoader().loadAsync(objectUrl)
@@ -109,15 +112,21 @@ export async function generateModelThumbnail(
     }
 
     if (settings?.showGround !== false && settings?.groundType !== 'none') {
-      groundTexture = await loadGroundTexture(settings?.groundTexture).catch(() => undefined)
-      if (groundTexture) {
-        ground = new Mesh(
-          new PlaneGeometry(GROUND_SIZE, GROUND_SIZE),
-          new MeshBasicMaterial({ map: groundTexture, toneMapped: false }),
-        )
-        ground.position.y = bottomY - GROUND_OFFSET
-        ground.rotation.x = -Math.PI / 2
-        scene.add(ground)
+      if (settings?.groundType === 'mirror' || settings?.groundType === 'frosted-mirror') {
+        mirror = createGroundMirror(settings.groundType === 'frosted-mirror')
+        mirror.position.y = bottomY - GROUND_OFFSET
+        scene.add(mirror)
+      } else {
+        groundTexture = await loadGroundTexture(settings?.groundTexture).catch(() => undefined)
+        if (groundTexture) {
+          ground = new Mesh(
+            new PlaneGeometry(GROUND_SIZE, GROUND_SIZE),
+            new MeshBasicMaterial({ map: groundTexture, toneMapped: false }),
+          )
+          ground.position.y = bottomY - GROUND_OFFSET
+          ground.rotation.x = -Math.PI / 2
+          scene.add(ground)
+        }
       }
     }
 
@@ -138,6 +147,7 @@ export async function generateModelThumbnail(
     console.error('generateModelThumbnail failed:', err)
     return null
   } finally {
+    if (mirror) disposeGroundMirror(mirror)
     ground?.geometry.dispose()
     ground?.material.dispose()
     groundTexture?.dispose()

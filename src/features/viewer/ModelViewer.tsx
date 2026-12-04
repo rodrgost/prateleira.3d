@@ -1,10 +1,12 @@
 import { Center, OrbitControls, useGLTF } from '@react-three/drei'
 import { useFrame, useThree } from '@react-three/fiber'
 import { Component, Suspense, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
-import { Box3, Euler, MOUSE, type Texture, Vector3 } from 'three'
+import { Box3, Euler, MOUSE, type Group, type Texture, Vector3 } from 'three'
 import { GROUND_OFFSET, GROUND_SIZE, loadGroundTexture } from '../../domain/groundTexture'
 import type { GroundType, LightingPreset } from '../../domain/types'
 import type { CameraActionSignal } from './ModelViewerModal'
+import { createGroundMirror, disposeGroundMirror } from '../../domain/groundMirror'
+import type { Reflector } from 'three/examples/jsm/objects/Reflector.js'
 
 export interface ModelViewerProps {
   url: string
@@ -12,6 +14,7 @@ export interface ModelViewerProps {
   groundType?: GroundType
   groundTexture?: string
   autoRotate?: boolean
+  rotateGround?: boolean
   autoRotateSpeed?: number
   lighting?: LightingPreset
   wireframe?: boolean
@@ -113,6 +116,16 @@ function ViewerLighting({ preset = 'studio' }: { preset?: LightingPreset }) {
         </>
       )
   }
+}
+
+function GroundMirror({ frosted, bottomY }: { frosted: boolean; bottomY: number }) {
+  const [mirror, setMirror] = useState<Reflector | null>(null)
+  useEffect(() => {
+    const next = createGroundMirror(frosted)
+    setMirror(next)
+    return () => disposeGroundMirror(next)
+  }, [frosted])
+  return mirror ? <primitive object={mirror} position={[0, bottomY - GROUND_OFFSET, 0]} /> : null
 }
 
 function GroundImage({ image, bottomY }: { image?: string; bottomY: number }) {
@@ -280,15 +293,15 @@ function FirstPersonController({
 function CameraDirector({
   cameraSignal,
   controlMode = 'orbit',
-  autoRotate = false,
-  autoRotateSpeed = 2.0,
   onFpsLockChange,
+  onInteractionStart,
+  onInteractionEnd,
 }: {
   cameraSignal?: CameraActionSignal | null
   controlMode?: 'orbit' | 'pan' | 'fps'
-  autoRotate?: boolean
-  autoRotateSpeed?: number
   onFpsLockChange?: (locked: boolean) => void
+  onInteractionStart?: () => void
+  onInteractionEnd?: () => void
 }) {
   const { camera } = useThree()
   const controlsRef = useRef<any>(null)
@@ -359,14 +372,14 @@ function CameraDirector({
   return (
     <OrbitControls
       ref={controlsRef}
+      onStart={onInteractionStart}
+      onEnd={onInteractionEnd}
       makeDefault
       enablePan={true}
       screenSpacePanning={true}
       zoomSpeed={2}
       minDistance={0.01}
       maxDistance={80}
-      autoRotate={autoRotate}
-      autoRotateSpeed={autoRotateSpeed}
       enableDamping={true}
       dampingFactor={0.08}
       mouseButtons={{
@@ -384,6 +397,7 @@ export function ModelViewer({
   groundType = 'image',
   groundTexture,
   autoRotate = false,
+  rotateGround = true,
   autoRotateSpeed = 2.0,
   lighting = 'studio',
   wireframe = false,
@@ -392,25 +406,44 @@ export function ModelViewer({
   onFpsLockChange,
 }: ModelViewerProps) {
   const [bottomY, setBottomY] = useState(-1.1)
+  const modelRef = useRef<Group>(null)
+  const groundRef = useRef<Group>(null)
+  const interacting = useRef(false)
+
+  useFrame((_, delta) => {
+    if (!autoRotate || controlMode === 'fps' || interacting.current) return
+    // Match OrbitControls' speed: 1x completes a revolution in 60 seconds.
+    const angle = (Math.PI * 2 / 60) * autoRotateSpeed * Math.min(delta, 0.1)
+    if (modelRef.current) modelRef.current.rotation.y += angle
+    if (rotateGround && groundRef.current) groundRef.current.rotation.y += angle
+  })
 
   return (
     <>
       <ViewerLighting preset={lighting} />
 
-      <ViewerErrorBoundary>
-        <Suspense fallback={<LoadingModel />}>
-          <LoadedModel url={url} wireframe={wireframe} onBoundsCalculated={setBottomY} />
-        </Suspense>
-      </ViewerErrorBoundary>
+      <group ref={modelRef}>
+        <ViewerErrorBoundary>
+          <Suspense fallback={<LoadingModel />}>
+            <LoadedModel url={url} wireframe={wireframe} onBoundsCalculated={setBottomY} />
+          </Suspense>
+        </ViewerErrorBoundary>
+      </group>
 
-      {showGround && groundType !== 'none' && <GroundImage image={groundTexture} bottomY={bottomY} />}
+      <group ref={groundRef}>
+        {showGround && groundType !== 'none' && (
+          groundType === 'mirror' || groundType === 'frosted-mirror'
+            ? <GroundMirror frosted={groundType === 'frosted-mirror'} bottomY={bottomY} />
+            : <GroundImage image={groundTexture} bottomY={bottomY} />
+        )}
+      </group>
 
       <CameraDirector
         cameraSignal={cameraSignal}
         controlMode={controlMode}
-        autoRotate={autoRotate}
-        autoRotateSpeed={autoRotateSpeed}
         onFpsLockChange={onFpsLockChange}
+        onInteractionStart={() => { interacting.current = true }}
+        onInteractionEnd={() => { interacting.current = false }}
       />
     </>
   )
