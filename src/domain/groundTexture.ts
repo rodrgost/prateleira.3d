@@ -1,6 +1,11 @@
 import { SRGBColorSpace, TextureLoader } from 'three'
 import woodTexture from '../assets/ground-wood.jpg'
 import scratchedWoodTexture from '../assets/ground-scratched-wood.avif'
+import type { GroundType } from './types'
+
+export function normalizeGroundType(type?: GroundType): 'image' | 'mirror' | 'frosted-mirror' | 'none' {
+  return type === 'none' || type === 'mirror' || type === 'frosted-mirror' ? type : 'image'
+}
 
 export const GROUND_SIZE = 4
 export const GROUND_OFFSET = 0.002

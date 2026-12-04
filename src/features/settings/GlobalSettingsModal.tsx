@@ -24,7 +24,7 @@ import {
 } from 'lucide-react'
 import { useState, useEffect } from 'react'
 import type { GlobalSettings, LightingPreset, ShelfViewerSettings, SortOption } from '../../domain/types'
-import { GroundTextureInput } from '../../components/GroundTextureInput'
+import { GroundStyleInput } from '../../components/GroundStyleInput'
 import { DEFAULT_VIEWER_SETTINGS } from '../../storage/settingsStorage'
 import { GoogleDriveTab } from '../gdrive/GoogleDriveTab'
 import type { GDriveActivity } from '../gdrive/types'
@@ -254,7 +254,7 @@ export function GlobalSettingsModal({
                   <button
                     type="button"
                     className={`settings-switch ${isGroundActive ? 'on' : 'off'}`}
-                    onClick={() => updateViewer({ showGround: !isGroundActive, groundType: 'image' })}
+                    onClick={() => updateViewer({ showGround: !isGroundActive, groundType: localSettings.viewer.groundType === 'none' ? 'image' : localSettings.viewer.groundType })}
                   >
                     <span className="switch-knob" />
                     <span className="switch-text">{isGroundActive ? 'Habilitado' : 'Desabilitado'}</span>
@@ -262,7 +262,9 @@ export function GlobalSettingsModal({
                 </div>
 
                 {isGroundActive && (
-                  <GroundTextureInput
+                  <GroundStyleInput
+                    groundType={localSettings.viewer.groundType}
+                    onTypeChange={(groundType) => updateViewer({ groundType })}
                     texture={localSettings.viewer.groundTexture}
                     onChange={(groundTexture) => updateViewer({ groundTexture })}
                   />
@@ -296,6 +298,14 @@ export function GlobalSettingsModal({
                     <span>Auto-rotação Padrão</span>
                   </label>
                   <div className="settings-rotation-controls">
+                    <label className="rotation-ground-checkbox">
+                      <input
+                        type="checkbox"
+                        checked={localSettings.viewer.rotateGround ?? true}
+                        onChange={(e) => updateViewer({ rotateGround: e.target.checked })}
+                      />
+                      <span>Girar a base junto</span>
+                    </label>
                     <button
                       type="button"
                       className={`settings-switch ${isAutoRotate ? 'on' : 'off'}`}

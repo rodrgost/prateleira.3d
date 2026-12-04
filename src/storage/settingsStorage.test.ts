@@ -10,6 +10,20 @@ const global: GlobalSettings = {
 }
 
 describe('ground image viewer settings', () => {
+  it('preserves mirror bases through global inheritance and library overrides', () => {
+    const settings = { ...global, viewer: { groundType: 'mirror' as const } }
+    expect(resolveViewerSettings({}, settings, 'dark').groundType).toBe('mirror')
+    expect(resolveViewerSettings({ groundType: 'frosted-mirror' }, settings, 'dark').groundType).toBe('frosted-mirror')
+    expect(resolveViewerSettings({ groundType: 'image' }, settings, 'dark').groundType).toBe('image')
+    expect(resolveViewerSettings({ groundType: 'none' }, settings, 'dark').groundType).toBe('none')
+  })
+  it('keeps legacy ground rotation and inherits or overrides the global choice', () => {
+    expect(resolveViewerSettings(undefined, global, 'dark').rotateGround).toBe(true)
+    const settings = { ...global, viewer: { rotateGround: false } }
+    expect(resolveViewerSettings({}, settings, 'dark').rotateGround).toBe(false)
+    expect(resolveViewerSettings({ rotateGround: true }, settings, 'dark').rotateGround).toBe(true)
+    expect(resolveViewerSettings({ rotateGround: false }, global, 'dark').rotateGround).toBe(false)
+  })
   it('inherits the background while allowing a library to override or remove it', () => {
     const settings = { ...global, viewer: { backgroundImage: 'global-image' } }
     expect(resolveViewerSettings({}, settings, 'dark').backgroundImage).toBe('global-image')

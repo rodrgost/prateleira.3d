@@ -6689,3 +6689,34 @@ select:disabled {
 .shelf-settings-panel .color-swatch-btn {
   flex-shrink: 0;
 }
+.rotation-ground-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.rotation-ground-checkbox input {
+  margin: 0;
+  accent-color: var(--accent, #38bdf8);
+}
+.ground-style-setting {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ground-style-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ground-style-options button[aria-pressed="true"] {
+  border-color: var(--border-focus);
+  background: var(--accent-primary-light);
+  color: var(--text-main);
+  box-shadow: inset 0 0 0 1px var(--border-focus);
+}

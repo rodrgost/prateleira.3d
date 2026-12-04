@@ -15,7 +15,7 @@ import {
 } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import type { LightingPreset, Shelf, ShelfViewerSettings } from '../../domain/types'
-import { GroundTextureInput } from '../../components/GroundTextureInput'
+import { GroundStyleInput } from '../../components/GroundStyleInput'
 
 interface ShelfSettingsBarProps {
   toolbar?: ReactNode
@@ -70,6 +70,7 @@ export function ShelfSettingsBar({
           settings.groundType ||
           settings.groundTexture !== undefined ||
           settings.autoRotate !== undefined ||
+          settings.rotateGround !== undefined ||
           settings.autoRotateSpeed !== undefined ||
           settings.lighting
       )
@@ -183,7 +184,7 @@ export function ShelfSettingsBar({
                   <button
                     type="button"
                     className={`settings-switch ${isGroundActive ? 'on' : 'off'}`}
-                    onClick={() => update({ showGround: !isGroundActive, groundType: 'image' })}
+                    onClick={() => update({ showGround: !isGroundActive, groundType: groundType === 'none' ? 'image' : groundType })}
                   >
                     <span className="switch-knob" />
                     <span className="switch-text">{isGroundActive ? 'Habilitado' : 'Desabilitado'}</span>
@@ -191,7 +192,9 @@ export function ShelfSettingsBar({
                 </div>
 
                 {isGroundActive && (
-                  <GroundTextureInput
+                  <GroundStyleInput
+                    groundType={groundType}
+                    onTypeChange={(groundType) => update({ groundType })}
                     texture={settings.groundTexture ?? globalViewerSettings?.groundTexture}
                     onChange={(groundTexture) => onUpdateSettings({ groundTexture })}
                   />
@@ -235,6 +238,14 @@ export function ShelfSettingsBar({
                   </button>
                 </div>
                 <div className="settings-rotation-controls">
+                  <label className="rotation-ground-checkbox">
+                    <input
+                      type="checkbox"
+                      checked={settings.rotateGround ?? globalViewerSettings?.rotateGround ?? true}
+                      onChange={(e) => update({ rotateGround: e.target.checked })}
+                    />
+                    <span>Girar a base junto</span>
+                  </label>
                   <div className="rotation-speed-box">
                     <div className="speed-header">
                       <span className="speed-title">Velocidade de Giro</span>

@@ -1,7 +1,7 @@
 import { ViewerBackground } from '../../components/ViewerBackground'
 import { BackgroundImageInput } from '../../components/BackgroundImageInput'
 import { SafeCanvas } from '../../components/SafeCanvas'
-import { GroundTextureInput } from '../../components/GroundTextureInput'
+import { GroundStyleInput } from '../../components/GroundStyleInput'
 import {
   ArrowDown,
   ArrowUp,
@@ -28,7 +28,7 @@ import {
   X,
 } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
-import type { LightingPreset, ModelAsset, ShelfViewerSettings } from '../../domain/types'
+import type { GroundType, LightingPreset, ModelAsset, ShelfViewerSettings } from '../../domain/types'
 import { ModelViewer } from './ModelViewer'
 import { launchDesktopPet, isTauriEnvironment } from '../desktop-pet/desktopPetService'
 
@@ -63,7 +63,9 @@ export function ModelViewerModal({
   const [lighting, setLighting] = useState<LightingPreset>(initialSettings.lighting || 'studio')
   const [showGround, setShowGround] = useState(initialSettings.showGround !== false && initialSettings.groundType !== 'none')
   const [groundTexture, setGroundTexture] = useState(initialSettings.groundTexture)
+  const [groundType, setGroundType] = useState<GroundType>(initialSettings.groundType === 'none' ? 'image' : initialSettings.groundType ?? 'image')
   const [autoRotate, setAutoRotate] = useState<boolean>(initialSettings.autoRotate ?? false)
+  const [rotateGround, setRotateGround] = useState(initialSettings.rotateGround ?? true)
   const [autoRotateSpeed, setAutoRotateSpeed] = useState<number>(initialSettings.autoRotateSpeed ?? 2.0)
   const [backgroundColor, setBackgroundColor] = useState<string>(initialSettings.backgroundColor || '#111215')
   const [backgroundBlur, setBackgroundBlur] = useState(initialSettings.backgroundBlur ?? false)
@@ -293,7 +295,9 @@ export function ModelViewerModal({
               url={modelUrl}
               showGround={showGround}
               groundTexture={groundTexture}
+              groundType={groundType}
               autoRotate={autoRotate}
+              rotateGround={rotateGround}
               autoRotateSpeed={autoRotateSpeed}
               lighting={lighting}
               wireframe={wireframe}
@@ -538,6 +542,11 @@ export function ModelViewerModal({
                   <span>Auto-Giro: {autoRotate ? 'Ativado' : 'Pausado'}</span>
                 </button>
 
+                <label className="rotation-ground-checkbox">
+                  <input type="checkbox" checked={rotateGround} onChange={(e) => setRotateGround(e.target.checked)} />
+                  <span>Girar a base junto</span>
+                </label>
+
                 {autoRotate && (
                   <div className="viewer-hud-speed-wrapper" style={{ marginTop: '8px' }}>
                     <div className="viewer-hud-speed-header">
@@ -606,7 +615,7 @@ export function ModelViewerModal({
                   </button>
                 </div>
                 {showGround && (
-                  <GroundTextureInput texture={groundTexture} onChange={setGroundTexture} />
+                  <GroundStyleInput groundType={groundType} onTypeChange={setGroundType} texture={groundTexture} onChange={setGroundTexture} />
                 )}
               </div>
             </div>

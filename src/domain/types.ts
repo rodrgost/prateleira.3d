@@ -1,6 +1,6 @@
 export type ModelFormat = 'glb' | 'gltf'
 
-export type GroundType = 'image' | 'none' | 'grid' | 'shadow' | 'pedestal' | 'checker' | 'radial'
+export type GroundType = 'image' | 'mirror' | 'frosted-mirror' | 'none' | 'grid' | 'shadow' | 'pedestal' | 'checker' | 'radial'
 export type LightingPreset = 'studio' | 'dramatic' | 'warm' | 'soft'
 
 export interface ShelfViewerSettings {
@@ -11,6 +11,7 @@ export interface ShelfViewerSettings {
   groundType?: GroundType
   groundTexture?: string
   autoRotate?: boolean
+  rotateGround?: boolean
   autoRotateSpeed?: number
   lighting?: LightingPreset
 }

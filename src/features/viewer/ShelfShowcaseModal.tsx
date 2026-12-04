@@ -329,6 +329,7 @@ export function ShelfShowcaseModal({
               groundType={viewerSettings.groundType}
               groundTexture={viewerSettings.groundTexture}
               autoRotate={true}
+              rotateGround={viewerSettings.rotateGround ?? true}
               autoRotateSpeed={viewerSettings.autoRotateSpeed ?? 2.0}
               lighting={viewerSettings.lighting || 'studio'}
               wireframe={false}
