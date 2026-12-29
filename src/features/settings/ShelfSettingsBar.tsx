@@ -221,6 +221,18 @@ export function ShelfSettingsBar({
                 </div>
               </div>
 
+              {/* Applies to both the mouse and the auto-rotation */}
+              <div className="settings-block">
+                <label className="rotation-ground-checkbox">
+                  <input
+                    type="checkbox"
+                    checked={settings.rotateGround ?? globalViewerSettings?.rotateGround ?? true}
+                    onChange={(e) => update({ rotateGround: e.target.checked })}
+                  />
+                  <span>Girar a base junto</span>
+                </label>
+              </div>
+
               {/* 5. Auto-rotação & Velocidade */}
               <div className="settings-block">
                 <div className="settings-header-toggle">
@@ -238,14 +250,6 @@ export function ShelfSettingsBar({
                   </button>
                 </div>
                 <div className="settings-rotation-controls">
-                  <label className="rotation-ground-checkbox">
-                    <input
-                      type="checkbox"
-                      checked={settings.rotateGround ?? globalViewerSettings?.rotateGround ?? true}
-                      onChange={(e) => update({ rotateGround: e.target.checked })}
-                    />
-                    <span>Girar a base junto</span>
-                  </label>
                   <div className="rotation-speed-box">
                     <div className="speed-header">
                       <span className="speed-title">Velocidade de Giro</span>

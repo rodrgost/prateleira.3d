@@ -271,6 +271,22 @@ export function GlobalSettingsModal({
                 )}
               </div>
 
+              {/* Applies to both the mouse and the auto-rotation */}
+              <div className="settings-section">
+                <label className="section-title">
+                  <RotateCw size={15} />
+                  <span>Giro do Modelo</span>
+                </label>
+                <label className="rotation-ground-checkbox">
+                  <input
+                    type="checkbox"
+                    checked={localSettings.viewer.rotateGround ?? true}
+                    onChange={(e) => updateViewer({ rotateGround: e.target.checked })}
+                  />
+                  <span>Girar a base junto</span>
+                </label>
+              </div>
+
               {/* 4. Iluminação Padrão & Auto-rotação */}
               <div className="settings-columns-row">
                 <div className="settings-section half">
@@ -298,14 +314,6 @@ export function GlobalSettingsModal({
                     <span>Auto-rotação Padrão</span>
                   </label>
                   <div className="settings-rotation-controls">
-                    <label className="rotation-ground-checkbox">
-                      <input
-                        type="checkbox"
-                        checked={localSettings.viewer.rotateGround ?? true}
-                        onChange={(e) => updateViewer({ rotateGround: e.target.checked })}
-                      />
-                      <span>Girar a base junto</span>
-                    </label>
                     <button
                       type="button"
                       className={`settings-switch ${isAutoRotate ? 'on' : 'off'}`}
