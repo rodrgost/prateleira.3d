@@ -6720,3 +6720,37 @@ select:disabled {
   color: var(--text-main);
   box-shadow: inset 0 0 0 1px var(--border-focus);
 }
+
+/* Toque no visualizador */
+.viewer-touch-sliders {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.viewer-touch-sliders input[type='range'] {
+  display: block;
+  width: 100%;
+  height: 22px;
+  margin: 0;
+  accent-color: #38bdf8;
+  cursor: pointer;
+}
+
+.viewer-touch-hand {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.viewer-touch-hand g {
+  opacity: 0.35;
+  fill: #fff1ea;
+  stroke: #fff1ea;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}

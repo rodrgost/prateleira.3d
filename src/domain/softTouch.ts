@@ -9,37 +9,43 @@ import {
   Vector3,
   Vector4,
 } from 'three'
+import { touchFeel, type TouchSettings } from './touchSettings'
 
 /**
  * Soft touch: the surface sinks under the pointer, bulges around it and springs back.
  * Springs run on the CPU and the vertex shader applies the deformation, so the geometry never changes.
  * Sizes assume the viewer's normalized model, 2.2 units along its largest side.
  */
-export const TOUCH = {
-  /** Fingertip radius. */
-  radius: 0.0135,
-  /** Upper bound when a coarse mesh needs a larger area to show any dent. */
-  maxRadius: 0.13,
-  /** Dent depth as a fraction of the radius. Above ~1.1 the surface would fold over itself. */
-  depth: 0.72,
-  frequency: 1.7,
-  damping: 0.4,
-  /** Shortest press, so that a quick click is still visible. */
-  minPress: 0.11,
-}
+/** Upper bound when a coarse mesh needs a larger area to show any dent. */
+export const MAX_WIDENED_RADIUS = 0.13
 
-const SLOTS = 4
+/** Two hands, so that one can press while the previous one still wobbles. */
+export const SLOTS = 16
 const STEP = 1 / 240
 const REST = 1e-4 // relative to the target depth
 
-interface Poke {
-  active: boolean
-  held: boolean
-  age: number
-  radius: number
+export interface PokeShape {
   /** Contact point and push, in the space of the model group, which may be rotating. */
   point: Vector3
   push: Vector3
+  radius: number
+  /** From the contact point to the other end of a finger lying on the surface. */
+  segment?: Vector3
+  /** Strength at that other end, from 0 to 1. */
+  baseStrength?: number
+  /** How much the surface bulges around the dent. */
+  bulge?: number
+  frequency: number
+  damping: number
+  pressFrequency?: number
+  /** Shortest press in seconds, so that a quick click is still visible. */
+  minPress?: number
+}
+
+export interface Poke extends Required<PokeShape> {
+  active: boolean
+  held: boolean
+  age: number
   /** Amount of the push reached by the center and by the rim, which lags behind it. */
   center: number
   centerSpeed: number
@@ -50,6 +56,7 @@ interface Poke {
 const FIELD = /* glsl */ `
 uniform int uTouchCount;
 uniform vec4 uTouchPoint[${SLOTS}];
+uniform vec4 uTouchSegment[${SLOTS}];
 uniform vec3 uTouchCenter[${SLOTS}];
 uniform vec3 uTouchRim[${SLOTS}];
 vec3 touchField(vec3 world) {
@@ -58,9 +65,14 @@ vec3 touchField(vec3 world) {
     if (i >= uTouchCount) break;
     vec3 offset = world - uTouchPoint[i].xyz;
     float radius = uTouchPoint[i].w;
+    // Distance to the whole finger instead of only its tip.
+    vec3 segment = uTouchSegment[i].xyz;
+    float segmentLength = dot(segment, segment);
+    float along = segmentLength > 1e-9 ? clamp(dot(offset, segment) / segmentLength, 0.0, 1.0) : 0.0;
+    offset -= segment * along;
     float q = dot(offset, offset) / (radius * radius);
     if (q > 9.0) continue;
-    float falloff = exp(-q);
+    float falloff = exp(-q) * mix(1.0, uTouchSegment[i].w, along);
     result += uTouchCenter[i] * falloff - uTouchRim[i] * q * falloff * 0.8;
     result += offset * (length(uTouchRim[i]) / radius) * 0.35 * falloff;
   }
@@ -100,6 +112,7 @@ export class SoftTouch {
   readonly uniforms: Record<string, IUniform> = {
     uTouchCount: { value: 0 },
     uTouchPoint: { value: Array.from({ length: SLOTS }, () => new Vector4(0, 0, 0, 1)) },
+    uTouchSegment: { value: Array.from({ length: SLOTS }, () => new Vector4(0, 0, 0, 1)) },
     uTouchCenter: { value: Array.from({ length: SLOTS }, () => new Vector3()) },
     uTouchRim: { value: Array.from({ length: SLOTS }, () => new Vector3()) },
   }
@@ -126,21 +139,21 @@ export class SoftTouch {
     material.needsUpdate = true
   }
 
-  /** `point` and `direction` are in the space of the model group. */
-  press(point: Vector3, direction: Vector3, radius = TOUCH.radius): Poke {
-    let poke = this.pokes.find((item) => item.point.distanceTo(point) < item.radius * 0.5)
-    if (!poke) {
-      if (this.pokes.length === SLOTS) this.pokes.shift()
-      poke = {
-        active: true, held: true, age: 0, radius, point: point.clone(), push: new Vector3(),
-        center: 0, centerSpeed: 0, rim: 0, rimSpeed: 0,
-      }
-      this.pokes.push(poke)
+  press(shape: PokeShape): Poke {
+    if (this.pokes.length === SLOTS) this.pokes.shift()
+    const poke: Poke = {
+      segment: new Vector3(), baseStrength: 1, bulge: 1, pressFrequency: 7, minPress: 0.11, ...shape,
+      active: true, held: true, age: 0, center: 0, centerSpeed: 0, rim: 0, rimSpeed: 0,
     }
-    poke.held = true
-    poke.age = 0
-    poke.push.copy(direction).normalize().multiplyScalar(poke.radius * TOUCH.depth)
+    this.pokes.push(poke)
     return poke
+  }
+
+  /** Presses with a finger. Poking a spot that still wobbles pushes that same dent again. */
+  poke(shape: PokeShape): Poke {
+    const same = this.pokes.find((item) => item.radius === shape.radius && item.segment.lengthSq() === 0
+      && item.bulge === 1 && item.point.distanceTo(shape.point) < item.radius * 0.5)
+    return same ? Object.assign(same, shape, { point: same.point, held: true, age: 0 }) : this.press(shape)
   }
 
   release(poke: Poke) {
@@ -158,8 +171,10 @@ export class SoftTouch {
       const point = poke.point.clone().applyMatrix4(groupMatrix)
       const push = poke.push.clone().transformDirection(groupMatrix).multiplyScalar(poke.push.length())
       this.uniforms.uTouchPoint.value[i].set(point.x, point.y, point.z, poke.radius)
+      const segment = poke.segment.clone().transformDirection(groupMatrix).multiplyScalar(poke.segment.length())
+      this.uniforms.uTouchSegment.value[i].set(segment.x, segment.y, segment.z, poke.baseStrength)
       this.uniforms.uTouchCenter.value[i].copy(push).multiplyScalar(poke.center)
-      this.uniforms.uTouchRim.value[i].copy(push).multiplyScalar(poke.rim)
+      this.uniforms.uTouchRim.value[i].copy(push).multiplyScalar(poke.rim * poke.bulge)
     })
     return this.pokes.some((poke) => !poke.held || !isSettled(poke, 1))
   }
@@ -172,10 +187,10 @@ function isSettled(poke: Poke, target: number) {
 
 function stepPoke(poke: Poke) {
   poke.age += STEP
-  const pressing = poke.held || poke.age < TOUCH.minPress
+  const pressing = poke.held || poke.age < poke.minPress
   const target = pressing ? 1 : 0
-  const w = 2 * Math.PI * (pressing ? 7 : TOUCH.frequency)
-  const damping = pressing ? 0.8 : TOUCH.damping
+  const w = 2 * Math.PI * (pressing ? poke.pressFrequency : poke.frequency)
+  const damping = pressing ? 0.8 : poke.damping
   poke.centerSpeed += (w * w * (target - poke.center) - 2 * damping * w * poke.centerSpeed) * STEP
   poke.center += poke.centerSpeed * STEP
   const rimW = 2 * Math.PI * 3
@@ -192,11 +207,28 @@ export function contactFrom(hit: Intersection, rayDirection: Vector3) {
   if (normal.dot(rayDirection) > 0) normal.negate()
   const direction = normal.negate().lerp(rayDirection, 0.35).normalize()
 
-  // A dent smaller than the triangles would move no vertex at all.
   const mesh = object as Mesh
   const [a, b, c] = [face.a, face.b, face.c].map((index) =>
     mesh.getVertexPosition(index, new Vector3()).applyMatrix4(object.matrixWorld))
   const edge = Math.max(a.distanceTo(b), b.distanceTo(c), c.distanceTo(a))
-  const radius = Math.min(TOUCH.maxRadius, Math.max(TOUCH.radius, edge * 1.5))
-  return { point: point.clone(), direction, radius }
+  return { point: point.clone(), direction, edge }
+}
+
+export type Contact = NonNullable<ReturnType<typeof contactFrom>>
+
+/** A dent smaller than the triangles would move no vertex at all. */
+export function visibleRadius(radius: number, edge: number) {
+  return Math.max(radius, Math.min(MAX_WIDENED_RADIUS, edge * 1.5))
+}
+
+export function pokeWithFinger(touch: SoftTouch, contact: Contact, toGroup: Matrix4, settings: TouchSettings): Poke[] {
+  const feel = touchFeel(settings)
+  const radius = visibleRadius(feel.fingerRadius, contact.edge)
+  return [touch.poke({
+    point: contact.point.clone().applyMatrix4(toGroup),
+    push: contact.direction.clone().transformDirection(toGroup).multiplyScalar(radius * feel.depth),
+    radius,
+    frequency: feel.frequency,
+    damping: feel.damping,
+  })]
 }

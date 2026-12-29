@@ -29,7 +29,9 @@ import {
 } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import type { GroundType, LightingPreset, ModelAsset, ShelfViewerSettings } from '../../domain/types'
+import { loadTouchSettings, saveTouchSettings, type TouchSettings } from '../../domain/touchSettings'
 import { ModelViewer } from './ModelViewer'
+import { TouchSettingsInput } from './TouchSettingsInput'
 import { launchDesktopPet, isTauriEnvironment } from '../desktop-pet/desktopPetService'
 
 export interface ModelViewerModalProps {
@@ -71,6 +73,12 @@ export function ModelViewerModal({
   const [backgroundBlur, setBackgroundBlur] = useState(initialSettings.backgroundBlur ?? false)
   const [backgroundImage, setBackgroundImage] = useState(initialSettings.backgroundImage)
   const [wireframe, setWireframe] = useState<boolean>(false)
+
+  const [touchSettings, setTouchSettings] = useState<TouchSettings>(loadTouchSettings)
+  const changeTouchSettings = (settings: TouchSettings) => {
+    setTouchSettings(settings)
+    saveTouchSettings(settings)
+  }
 
   // Camera & Interaction states
   const [controlMode, setControlMode] = useState<'orbit' | 'pan' | 'fps'>('orbit')
@@ -304,6 +312,7 @@ export function ModelViewerModal({
               wireframe={wireframe}
               controlMode={controlMode}
               cameraSignal={cameraSignal}
+              touchSettings={touchSettings}
               onFpsLockChange={setIsFpsLocked}
             />
           </SafeCanvas>
@@ -415,6 +424,10 @@ export function ModelViewerModal({
                   </button>
                 </div>
               </div>
+
+              {controlMode !== 'fps' && (
+                <TouchSettingsInput settings={touchSettings} onChange={changeTouchSettings} />
+              )}
 
               {/* 2. Camera Angles */}
               <div className="viewer-hud-group">
@@ -660,10 +673,12 @@ export function ModelViewerModal({
             </>
           ) : (
             <>
-              <div className="shortcut-chip">
-                <span className="shortcut-key">Clique</span>
-                <span>Cutucar</span>
-              </div>
+              {touchSettings.mode !== 'off' && (
+                <div className="shortcut-chip">
+                  <span className="shortcut-key">Clique</span>
+                  <span>{touchSettings.mode === 'hand' ? 'Apertar' : 'Cutucar'}</span>
+                </div>
+              )}
               <div className="shortcut-chip">
                 <span className="shortcut-key">Arrastar</span>
                 <span>{controlMode === 'orbit' ? 'Girar' : 'Mover (Pan)'}</span>

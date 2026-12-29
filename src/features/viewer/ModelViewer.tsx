@@ -1,13 +1,15 @@
 import { Center, OrbitControls, useGLTF } from '@react-three/drei'
 import { useFrame, useThree } from '@react-three/fiber'
-import { Component, Suspense, type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Box3, Euler, MOUSE, type Group, Raycaster, type Texture, Vector2, Vector3 } from 'three'
+import { Component, Suspense, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Box3, Euler, MOUSE, type Group, type Texture, Vector3 } from 'three'
 import { GROUND_OFFSET, GROUND_SIZE, loadGroundTexture } from '../../domain/groundTexture'
 import type { GroundType, LightingPreset } from '../../domain/types'
 import type { CameraActionSignal } from './ModelViewerModal'
 import { createGroundMirror, disposeGroundMirror } from '../../domain/groundMirror'
 import { registerLoadedModel, retainModel } from '../../domain/modelRelease'
-import { contactFrom, SoftTouch } from '../../domain/softTouch'
+import { SoftTouch } from '../../domain/softTouch'
+import { DEFAULT_TOUCH_SETTINGS, type TouchSettings } from '../../domain/touchSettings'
+import { TouchController } from './TouchController'
 import type { Reflector } from 'three/examples/jsm/objects/Reflector.js'
 
 export interface ModelViewerProps {
@@ -22,6 +24,7 @@ export interface ModelViewerProps {
   wireframe?: boolean
   controlMode?: 'orbit' | 'pan' | 'fps'
   cameraSignal?: CameraActionSignal | null
+  touchSettings?: TouchSettings
   onFpsLockChange?: (locked: boolean) => void
 }
 
@@ -76,85 +79,6 @@ function LoadedModel({ url, wireframe = false, touch, onBoundsCalculated }: Load
       <primitive object={scene} />
     </Center>
   )
-}
-
-const PRESS_DELAY_MS = 130
-const DRAG_TOLERANCE_PX = 5
-
-/**
- * A click pokes the model and a still press holds the dent. A drag keeps moving the camera.
- */
-function TouchController({ touch, modelRef }: { touch: SoftTouch; modelRef: RefObject<Group | null> }) {
-  const { camera, gl, invalidate } = useThree()
-
-  useEffect(() => {
-    const canvas = gl.domElement
-    const raycaster = new Raycaster()
-    let pointer: { id: number; x: number; y: number } | null = null
-    let timer: ReturnType<typeof setTimeout> | undefined
-    let poke: ReturnType<SoftTouch['press']> | null = null
-
-    const press = (x: number, y: number) => {
-      const group = modelRef.current
-      if (!group) return
-      const rect = canvas.getBoundingClientRect()
-      raycaster.setFromCamera(new Vector2(
-        ((x - rect.left) / rect.width) * 2 - 1,
-        1 - ((y - rect.top) / rect.height) * 2,
-      ), camera)
-      const [hit] = raycaster.intersectObject(group, true)
-      const contact = hit && contactFrom(hit, raycaster.ray.direction)
-      if (!contact) return
-      const inverse = group.matrixWorld.clone().invert()
-      poke = touch.press(
-        contact.point.applyMatrix4(inverse),
-        contact.direction.transformDirection(inverse),
-        contact.radius,
-      )
-      invalidate()
-    }
-    const release = () => {
-      clearTimeout(timer)
-      pointer = null
-      if (!poke) return
-      touch.release(poke)
-      poke = null
-      invalidate()
-    }
-
-    const onDown = (event: PointerEvent) => {
-      // A second finger means zoom or pan.
-      const isFirst = event.isPrimary && event.button === 0 && !event.shiftKey && !event.ctrlKey && !event.metaKey
-      release()
-      if (!isFirst) return
-      const { pointerId: id, clientX: x, clientY: y } = event
-      pointer = { id, x, y }
-      timer = setTimeout(() => press(x, y), PRESS_DELAY_MS)
-    }
-    const onMove = (event: PointerEvent) => {
-      if (event.pointerId !== pointer?.id) return
-      if (Math.hypot(event.clientX - pointer.x, event.clientY - pointer.y) > DRAG_TOLERANCE_PX) release()
-    }
-    const onUp = (event: PointerEvent) => {
-      if (event.pointerId !== pointer?.id) return
-      if (!poke) press(pointer.x, pointer.y)
-      release()
-    }
-
-    canvas.addEventListener('pointerdown', onDown)
-    window.addEventListener('pointermove', onMove)
-    window.addEventListener('pointerup', onUp)
-    window.addEventListener('pointercancel', release)
-    return () => {
-      release()
-      canvas.removeEventListener('pointerdown', onDown)
-      window.removeEventListener('pointermove', onMove)
-      window.removeEventListener('pointerup', onUp)
-      window.removeEventListener('pointercancel', release)
-    }
-  }, [camera, gl, invalidate, touch, modelRef])
-
-  return null
 }
 
 function LoadingModel() {
@@ -502,6 +426,7 @@ export function ModelViewer({
   wireframe = false,
   controlMode = 'orbit',
   cameraSignal = null,
+  touchSettings = DEFAULT_TOUCH_SETTINGS,
   onFpsLockChange,
 }: ModelViewerProps) {
   const [bottomY, setBottomY] = useState(-1.1)
@@ -556,7 +481,9 @@ export function ModelViewer({
         )}
       </group>
 
-      {controlMode !== 'fps' && <TouchController touch={touch} modelRef={modelRef} />}
+      {controlMode !== 'fps' && touchSettings.mode !== 'off' && (
+        <TouchController touch={touch} modelRef={modelRef} settings={touchSettings} />
+      )}
 
       <CameraDirector
         cameraSignal={cameraSignal}
