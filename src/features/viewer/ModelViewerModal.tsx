@@ -661,7 +661,11 @@ export function ModelViewerModal({
           ) : (
             <>
               <div className="shortcut-chip">
-                <span className="shortcut-key">Clique Esq.</span>
+                <span className="shortcut-key">Clique</span>
+                <span>Cutucar</span>
+              </div>
+              <div className="shortcut-chip">
+                <span className="shortcut-key">Arrastar</span>
                 <span>{controlMode === 'orbit' ? 'Girar' : 'Mover (Pan)'}</span>
               </div>
               <div className="shortcut-chip">
