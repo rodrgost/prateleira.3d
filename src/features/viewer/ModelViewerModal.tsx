@@ -289,6 +289,7 @@ export function ModelViewerModal({
         {modelUrl ? (
           <SafeCanvas
             camera={{ position: [0, 0.5, 4.2], fov: 42, near: 0.005, far: 1000 }}
+            frameloop="demand"
           >
             <ViewerBackground blurred={backgroundBlur} color={backgroundColor} image={backgroundImage} />
             <ModelViewer

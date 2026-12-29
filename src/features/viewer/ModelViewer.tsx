@@ -6,6 +6,7 @@ import { GROUND_OFFSET, GROUND_SIZE, loadGroundTexture } from '../../domain/grou
 import type { GroundType, LightingPreset } from '../../domain/types'
 import type { CameraActionSignal } from './ModelViewerModal'
 import { createGroundMirror, disposeGroundMirror } from '../../domain/groundMirror'
+import { registerLoadedModel, retainModel } from '../../domain/modelRelease'
 import type { Reflector } from 'three/examples/jsm/objects/Reflector.js'
 
 export interface ModelViewerProps {
@@ -31,6 +32,9 @@ interface LoadedModelProps {
 
 function LoadedModel({ url, wireframe = false, onBoundsCalculated }: LoadedModelProps) {
   const { scene } = useGLTF(url)
+  const invalidate = useThree((state) => state.invalidate)
+
+  useEffect(() => registerLoadedModel(url, scene), [url, scene])
 
   // Toggle wireframe on all meshes if requested
   useEffect(() => {
@@ -46,7 +50,8 @@ function LoadedModel({ url, wireframe = false, onBoundsCalculated }: LoadedModel
         }
       }
     })
-  }, [scene, wireframe])
+    invalidate()
+  }, [scene, wireframe, invalidate])
 
   const normalizedScale = useMemo(() => {
     const box = new Box3().setFromObject(scene)
@@ -181,9 +186,10 @@ function FirstPersonController({
   onLockChange?: (locked: boolean) => void
   cameraSignal?: CameraActionSignal | null
 }) {
-  const { camera, gl } = useThree()
+  const { camera, gl, invalidate } = useThree()
   const keysPressed = useRef<{ [key: string]: boolean }>({})
   const isLockedRef = useRef(false)
+  const wasMovingRef = useRef(false)
   const euler = useRef(new Euler(0, 0, 0, 'YXZ'))
 
   // Synchronize euler when camera position / lookAt is updated via signals
@@ -198,6 +204,7 @@ function FirstPersonController({
       // Don't capture keys if typing in an input
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes((e.target as HTMLElement)?.tagName)) return
       keysPressed.current[e.code] = true
+      invalidate()
     }
 
     const onKeyUp = (e: KeyboardEvent) => {
@@ -215,6 +222,7 @@ function FirstPersonController({
       euler.current.x = Math.max(-Math.PI / 2.05, Math.min(Math.PI / 2.05, euler.current.x))
 
       camera.quaternion.setFromEuler(euler.current)
+      invalidate()
     }
 
     const onPointerLockChange = () => {
@@ -245,13 +253,19 @@ function FirstPersonController({
         document.exitPointerLock()
       }
     }
-  }, [camera, gl, onLockChange])
+  }, [camera, gl, onLockChange, invalidate])
 
   useFrame((_, delta) => {
     if (!isLockedRef.current) return
+    // Keep rendering while a movement key is held; the canvas only draws on demand.
+    const isMoving = Object.values(keysPressed.current).some(Boolean)
+    const wasMoving = wasMovingRef.current
+    wasMovingRef.current = isMoving
+    if (!isMoving) return
+    invalidate()
     const isSprint = keysPressed.current['ShiftLeft'] || keysPressed.current['ShiftRight']
     const speed = isSprint ? 6.5 : 3.2
-    const moveDist = speed * Math.min(delta, 0.1)
+    const moveDist = speed * (wasMoving ? Math.min(delta, 0.1) : 1 / 60) // delta includes idle time on the first step
 
     // Direction vectors
     const forward = new Vector3()
@@ -303,7 +317,7 @@ function CameraDirector({
   onInteractionStart?: () => void
   onInteractionEnd?: () => void
 }) {
-  const { camera } = useThree()
+  const { camera, invalidate } = useThree()
   const controlsRef = useRef<any>(null)
 
   useEffect(() => {
@@ -363,7 +377,8 @@ function CameraDirector({
         }
       }
     }
-  }, [cameraSignal, camera, controlMode])
+    invalidate()
+  }, [cameraSignal, camera, controlMode, invalidate])
 
   if (controlMode === 'fps') {
     return <FirstPersonController onLockChange={onFpsLockChange} cameraSignal={cameraSignal} />
@@ -409,9 +424,20 @@ export function ModelViewer({
   const modelRef = useRef<Group>(null)
   const groundRef = useRef<Group>(null)
   const interacting = useRef(false)
+  const invalidate = useThree((state) => state.invalidate)
+  const isRotating = autoRotate && controlMode !== 'fps'
+
+  useEffect(() => retainModel(url), [url])
+
+  // The canvas draws on demand, so rotation has to request its first frame.
+  useEffect(() => {
+    if (isRotating) invalidate()
+  }, [isRotating, invalidate])
 
   useFrame((_, delta) => {
-    if (!autoRotate || controlMode === 'fps' || interacting.current) return
+    if (!isRotating) return
+    invalidate()
+    if (interacting.current) return
     // Match OrbitControls' speed: 1x completes a revolution in 60 seconds.
     const angle = (Math.PI * 2 / 60) * autoRotateSpeed * Math.min(delta, 0.1)
     if (modelRef.current) modelRef.current.rotation.y += angle
