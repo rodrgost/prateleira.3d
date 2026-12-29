@@ -321,6 +321,7 @@ export function ShelfShowcaseModal({
           <SafeCanvas
             key={currentModel?.id}
             camera={{ position: [0, 0.5, 4.2], fov: 42, near: 0.005, far: 1000 }}
+            frameloop="demand"
           >
             <ViewerBackground blurred={viewerSettings.backgroundBlur} color={bgColor} image={viewerSettings.backgroundImage} />
             <ModelViewer
