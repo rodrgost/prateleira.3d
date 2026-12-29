@@ -1,6 +1,6 @@
 import { Center, OrbitControls, useGLTF } from '@react-three/drei'
 import { useFrame, useThree } from '@react-three/fiber'
-import { Component, Suspense, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Component, Suspense, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Box3, Euler, MOUSE, type Group, type Texture, Vector3 } from 'three'
 import { GROUND_OFFSET, GROUND_SIZE, loadGroundTexture } from '../../domain/groundTexture'
 import type { GroundType, LightingPreset } from '../../domain/types'
@@ -8,6 +8,7 @@ import type { CameraActionSignal } from './ModelViewerModal'
 import { createGroundMirror, disposeGroundMirror } from '../../domain/groundMirror'
 import { registerLoadedModel, retainModel } from '../../domain/modelRelease'
 import { SoftTouch } from '../../domain/softTouch'
+import { cameraAzimuth, turnModelInstead } from '../../domain/modelSpin'
 import { DEFAULT_TOUCH_SETTINGS, type TouchSettings } from '../../domain/touchSettings'
 import { TouchController } from './TouchController'
 import type { Reflector } from 'three/examples/jsm/objects/Reflector.js'
@@ -318,19 +319,44 @@ function CameraDirector({
   onFpsLockChange,
   onInteractionStart,
   onInteractionEnd,
+  onTurnModel,
+  onCameraPreset,
 }: {
   cameraSignal?: CameraActionSignal | null
   controlMode?: 'orbit' | 'pan' | 'fps'
   onFpsLockChange?: (locked: boolean) => void
   onInteractionStart?: () => void
   onInteractionEnd?: () => void
+  /** When given, dragging sideways turns the model by this angle and the camera keeps its side. */
+  onTurnModel?: (angle: number) => void
+  onCameraPreset?: () => void
 }) {
   const { camera, invalidate } = useThree()
   const controlsRef = useRef<any>(null)
+  const azimuthRef = useRef<number | null>(null)
+
+  // OrbitControls has already moved the camera in this frame, damping included.
+  useFrame(() => {
+    const controls = controlsRef.current
+    if (!controls) {
+      azimuthRef.current = null
+      return
+    }
+    if (onTurnModel && azimuthRef.current !== null) {
+      const angle = turnModelInstead(camera, controls.target, azimuthRef.current)
+      if (angle) onTurnModel(angle)
+      return
+    }
+    azimuthRef.current = cameraAzimuth(camera, controls.target)
+  })
 
   useEffect(() => {
     if (!cameraSignal) return
     const { type, payload } = cameraSignal
+    if (type === 'preset' || type === 'reset') {
+      azimuthRef.current = null // The camera changes sides on purpose here.
+      onCameraPreset?.()
+    }
 
     if (controlsRef.current) {
       const controls = controlsRef.current
@@ -386,7 +412,7 @@ function CameraDirector({
       }
     }
     invalidate()
-  }, [cameraSignal, camera, controlMode, invalidate])
+  }, [cameraSignal, camera, controlMode, invalidate, onCameraPreset])
 
   if (controlMode === 'fps') {
     return <FirstPersonController onLockChange={onFpsLockChange} cameraSignal={cameraSignal} />
@@ -433,9 +459,22 @@ export function ModelViewer({
   const modelRef = useRef<Group>(null)
   const groundRef = useRef<Group>(null)
   const interacting = useRef(false)
+  const draggedAngle = useRef(0)
   const touch = useMemo(() => new SoftTouch(), [url])
   const invalidate = useThree((state) => state.invalidate)
   const isRotating = autoRotate && controlMode !== 'fps'
+
+  const turnModel = useCallback((angle: number) => {
+    if (!modelRef.current) return
+    modelRef.current.rotation.y += angle
+    draggedAngle.current += angle
+  }, [])
+
+  // Without this, "front" would show whichever side the drag left facing the camera.
+  const undoDraggedTurn = useCallback(() => {
+    if (modelRef.current) modelRef.current.rotation.y -= draggedAngle.current
+    draggedAngle.current = 0
+  }, [])
 
   useEffect(() => retainModel(url), [url])
 
@@ -491,6 +530,8 @@ export function ModelViewer({
         onFpsLockChange={onFpsLockChange}
         onInteractionStart={() => { interacting.current = true }}
         onInteractionEnd={() => { interacting.current = false }}
+        onTurnModel={rotateGround ? undefined : turnModel}
+        onCameraPreset={undoDraggedTurn}
       />
     </>
   )

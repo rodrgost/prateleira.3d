@@ -544,6 +544,17 @@ export function ModelViewerModal({
                 </div>
               </div>
 
+              {/* Applies to both the mouse and the auto-rotation */}
+              <div className="viewer-hud-group">
+                <label
+                  className="rotation-ground-checkbox"
+                  title="Desmarcado, o mouse e o auto-giro giram só o modelo e a base fica parada"
+                >
+                  <input type="checkbox" checked={rotateGround} onChange={(e) => setRotateGround(e.target.checked)} />
+                  <span>Girar a base junto</span>
+                </label>
+              </div>
+
               {/* 4. Auto-Giro & Velocidade */}
               <div className="viewer-hud-group">
                 <button
@@ -555,11 +566,6 @@ export function ModelViewerModal({
                   <RotateCw size={14} className={autoRotate ? 'spin' : ''} />
                   <span>Auto-Giro: {autoRotate ? 'Ativado' : 'Pausado'}</span>
                 </button>
-
-                <label className="rotation-ground-checkbox">
-                  <input type="checkbox" checked={rotateGround} onChange={(e) => setRotateGround(e.target.checked)} />
-                  <span>Girar a base junto</span>
-                </label>
 
                 {autoRotate && (
                   <div className="viewer-hud-speed-wrapper" style={{ marginTop: '8px' }}>
@@ -681,7 +687,7 @@ export function ModelViewerModal({
               )}
               <div className="shortcut-chip">
                 <span className="shortcut-key">Arrastar</span>
-                <span>{controlMode === 'orbit' ? 'Girar' : 'Mover (Pan)'}</span>
+                <span>{controlMode === 'pan' ? 'Mover (Pan)' : rotateGround ? 'Girar' : 'Girar só o modelo'}</span>
               </div>
               <div className="shortcut-chip">
                 <span className="shortcut-key">Clique Dir. / Shift</span>
