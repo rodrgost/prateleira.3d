@@ -8,6 +8,7 @@ import {
   X,
 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { hasOwnStage } from '../../domain/displayCaseStage'
 import type { ModelAsset, ShelfViewerSettings } from '../../domain/types'
 import { shelfDatabase } from '../../storage/db'
 import { ensureModelFileDownloaded } from '../gdrive/googleDriveService'
@@ -322,8 +323,9 @@ export function ShelfShowcaseModal({
             key={currentModel?.id}
             camera={{ position: [0, 0.5, 4.2], fov: 42, near: 0.005, far: 1000 }}
             frameloop="demand"
+            shadows={hasOwnStage(viewerSettings.lighting) ? 'variance' : false}
           >
-            <ViewerBackground blurred={viewerSettings.backgroundBlur} color={bgColor} image={viewerSettings.backgroundImage} />
+            <ViewerBackground lighting={viewerSettings.lighting} blurred={viewerSettings.backgroundBlur} color={bgColor} image={viewerSettings.backgroundImage} />
             <ModelViewer
               url={currentModelUrl}
               showGround={viewerSettings.showGround ?? true}

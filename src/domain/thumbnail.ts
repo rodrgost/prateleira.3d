@@ -1,4 +1,5 @@
 import {
+  ACESFilmicToneMapping,
   AmbientLight,
   Box3,
   Color,
@@ -11,10 +12,12 @@ import {
   Scene,
   type Texture,
   Vector3,
+  VSMShadowMap,
   WebGLRenderer,
 } from 'three'
 import { fitBackgroundImage, loadBackgroundImage } from './backgroundImage'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { castModelShadows, createDisplayCaseStage, DISPLAY_CASE_BACKDROP, hasOwnStage, type DisplayCaseStage } from './displayCaseStage'
 import type { ShelfViewerSettings } from './types'
 import { GROUND_OFFSET, GROUND_SIZE, loadGroundTexture } from './groundTexture'
 import { createGroundMirror, disposeGroundMirror } from './groundMirror'
@@ -36,6 +39,7 @@ export async function generateModelThumbnail(
   let groundTexture: Texture | undefined
   let ground: Mesh<PlaneGeometry, MeshBasicMaterial> | undefined
   let mirror: Reflector | undefined
+  let stage: DisplayCaseStage | undefined
 
   try {
     const gltf = await new GLTFLoader().loadAsync(objectUrl)
@@ -55,9 +59,10 @@ export async function generateModelThumbnail(
     const bottomY = bbox.min.y
 
     const scene = new Scene()
-    const bgColor = settings?.backgroundColor || '#141519'
+    const ownStage = hasOwnStage(settings?.lighting)
+    const bgColor = ownStage ? DISPLAY_CASE_BACKDROP : settings?.backgroundColor || '#141519'
     scene.background = new Color(bgColor)
-    if (settings?.backgroundImage) {
+    if (settings?.backgroundImage && !ownStage) {
       backgroundTexture = await loadBackgroundImage(settings.backgroundImage, settings.backgroundBlur).catch(() => undefined)
       if (backgroundTexture) {
         fitBackgroundImage(backgroundTexture, THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT)
@@ -67,7 +72,9 @@ export async function generateModelThumbnail(
 
     // Lighting setup based on settings
     const lightingPreset = settings?.lighting || 'studio'
-    if (lightingPreset === 'dramatic') {
+    if (ownStage) {
+      // createDisplayCaseStage brings its own lights and floor.
+    } else if (lightingPreset === 'dramatic') {
       scene.add(new AmbientLight(0xffffff, 0.8))
       const keyLight = new DirectionalLight(0xffffff, 4.2)
       keyLight.position.set(3, 6, 4)
@@ -111,7 +118,8 @@ export async function generateModelThumbnail(
       scene.add(rimLight)
     }
 
-    if (settings?.showGround !== false && settings?.groundType !== 'none') {
+    const showGround = settings?.showGround !== false && settings?.groundType !== 'none'
+    if (showGround && !ownStage) {
       if (settings?.groundType === 'mirror' || settings?.groundType === 'frosted-mirror') {
         mirror = createGroundMirror(settings.groundType === 'frosted-mirror')
         mirror.position.y = bottomY - GROUND_OFFSET
@@ -140,6 +148,15 @@ export async function generateModelThumbnail(
     renderer = new WebGLRenderer({ canvas, antialias: true, alpha: false, preserveDrawingBuffer: true })
     renderer.outputColorSpace = SRGBColorSpace
     renderer.setSize(THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT)
+    if (ownStage) {
+      renderer.toneMapping = ACESFilmicToneMapping // Same as the viewer's canvas.
+      renderer.shadowMap.enabled = true
+      renderer.shadowMap.type = VSMShadowMap
+      castModelShadows(model)
+      stage = createDisplayCaseStage(renderer, scene)
+      stage.setFloor(bottomY, showGround)
+      scene.add(stage.group)
+    }
     renderer.render(scene, camera)
 
     return await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
@@ -148,6 +165,7 @@ export async function generateModelThumbnail(
     return null
   } finally {
     if (mirror) disposeGroundMirror(mirror)
+    stage?.dispose()
     ground?.geometry.dispose()
     ground?.material.dispose()
     groundTexture?.dispose()

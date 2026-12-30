@@ -28,6 +28,8 @@ import {
   X,
 } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
+import { OwnStageHint } from '../../components/OwnStageHint'
+import { hasOwnStage } from '../../domain/displayCaseStage'
 import type { GroundType, LightingPreset, ModelAsset, ShelfViewerSettings } from '../../domain/types'
 import { loadTouchSettings, saveTouchSettings, type TouchSettings } from '../../domain/touchSettings'
 import { ModelViewer } from './ModelViewer'
@@ -221,7 +223,7 @@ export function ModelViewerModal({
 
         <div className="viewer-fs-actions">
           {/* Quick theme / background swatches */}
-          <div className="viewer-bg-swatches" title="Mudar cor do ambiente de fundo">
+          {!hasOwnStage(lighting) && <div className="viewer-bg-swatches" title="Mudar cor do ambiente de fundo">
             {[
               { label: 'Escuro', color: '#111215' },
               { label: 'Grafite', color: '#1e2128' },
@@ -237,7 +239,7 @@ export function ModelViewerModal({
                 aria-label={`Fundo ${bg.label}`}
               />
             ))}
-          </div>
+          </div>}
 
           {/* Toggle 3D Control Sidebar Button */}
           <button
@@ -298,8 +300,9 @@ export function ModelViewerModal({
           <SafeCanvas
             camera={{ position: [0, 0.5, 4.2], fov: 42, near: 0.005, far: 1000 }}
             frameloop="demand"
+            shadows={hasOwnStage(lighting) ? 'variance' : false}
           >
-            <ViewerBackground blurred={backgroundBlur} color={backgroundColor} image={backgroundImage} />
+            <ViewerBackground lighting={lighting} blurred={backgroundBlur} color={backgroundColor} image={backgroundImage} />
             <ModelViewer
               url={modelUrl}
               showGround={showGround}
@@ -601,6 +604,7 @@ export function ModelViewerModal({
                       { id: 'soft', label: 'Suave' },
                       { id: 'warm', label: 'Quente' },
                       { id: 'dramatic', label: 'Drama' },
+                      { id: 'display-case', label: 'Vitrine' },
                     ] as const
                   ).map((preset) => (
                     <button
@@ -613,6 +617,7 @@ export function ModelViewerModal({
                     </button>
                   ))}
                 </div>
+                <OwnStageHint lighting={lighting} />
               </div>
 
               <div className="viewer-hud-group">

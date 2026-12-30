@@ -6754,3 +6754,10 @@ select:disabled {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+
+.own-stage-hint {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 1.45;
+  opacity: 0.75;
+}

@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
+import { OwnStageHint } from '../../components/OwnStageHint'
 import type { LightingPreset, Shelf, ShelfViewerSettings } from '../../domain/types'
 import { GroundStyleInput } from '../../components/GroundStyleInput'
 
@@ -44,6 +45,7 @@ const LIGHTING_PRESETS: { preset: LightingPreset; label: string }[] = [
   { preset: 'dramatic', label: 'Dramática' },
   { preset: 'warm', label: 'Quente' },
   { preset: 'soft', label: 'Suave' },
+  { preset: 'display-case', label: 'Vitrine' },
 ]
 
 export function ShelfSettingsBar({
@@ -219,6 +221,7 @@ export function ShelfSettingsBar({
                     </button>
                   ))}
                 </div>
+                <OwnStageHint lighting={currentLighting} />
               </div>
 
               {/* Applies to both the mouse and the auto-rotation */}

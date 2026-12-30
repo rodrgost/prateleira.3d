@@ -23,6 +23,7 @@ import {
   X,
 } from 'lucide-react'
 import { useState, useEffect } from 'react'
+import { OwnStageHint } from '../../components/OwnStageHint'
 import type { GlobalSettings, LightingPreset, ShelfViewerSettings, SortOption } from '../../domain/types'
 import { GroundStyleInput } from '../../components/GroundStyleInput'
 import { DEFAULT_VIEWER_SETTINGS } from '../../storage/settingsStorage'
@@ -69,6 +70,7 @@ const LIGHTING_PRESETS: { preset: LightingPreset; label: string }[] = [
   { preset: 'dramatic', label: 'Dramática' },
   { preset: 'warm', label: 'Quente' },
   { preset: 'soft', label: 'Suave' },
+  { preset: 'display-case', label: 'Vitrine' },
 ]
 
 export function GlobalSettingsModal({
@@ -306,6 +308,7 @@ export function GlobalSettingsModal({
                       </button>
                     ))}
                   </div>
+                  <OwnStageHint lighting={currentLighting} />
                 </div>
 
                 <div className="settings-section half">
