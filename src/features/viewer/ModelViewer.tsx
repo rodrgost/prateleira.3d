@@ -1,11 +1,12 @@
 import { Center, OrbitControls, useGLTF } from '@react-three/drei'
 import { useFrame, useThree } from '@react-three/fiber'
-import { Component, Suspense, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Component, Suspense, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Box3, Euler, MOUSE, type Group, type Texture, Vector3 } from 'three'
 import { GROUND_OFFSET, GROUND_SIZE, loadGroundTexture } from '../../domain/groundTexture'
 import type { GroundType, LightingPreset } from '../../domain/types'
 import type { CameraActionSignal } from './ModelViewerModal'
 import { createGroundMirror, disposeGroundMirror } from '../../domain/groundMirror'
+import { castModelShadows, createDisplayCaseStage, hasOwnStage, type DisplayCaseStage } from '../../domain/displayCaseStage'
 import { registerLoadedModel, retainModel } from '../../domain/modelRelease'
 import { SoftTouch } from '../../domain/softTouch'
 import { cameraAzimuth, turnModelInstead } from '../../domain/modelSpin'
@@ -34,9 +35,11 @@ interface LoadedModelProps {
   wireframe?: boolean
   touch: SoftTouch
   onBoundsCalculated?: (bottomY: number) => void
+  /** Called before the first draw of each shape the model takes. */
+  onShapeChange?: () => void
 }
 
-function LoadedModel({ url, wireframe = false, touch, onBoundsCalculated }: LoadedModelProps) {
+function LoadedModel({ url, wireframe = false, touch, onBoundsCalculated, onShapeChange }: LoadedModelProps) {
   const { scene } = useGLTF(url)
   const invalidate = useThree((state) => state.invalidate)
 
@@ -44,6 +47,12 @@ function LoadedModel({ url, wireframe = false, touch, onBoundsCalculated }: Load
 
   // Before the first draw, so that the materials compile only once.
   useLayoutEffect(() => touch.attach(scene), [touch, scene])
+
+  // Only the presets with a shadow map use these flags.
+  useLayoutEffect(() => {
+    castModelShadows(scene)
+    onShapeChange?.()
+  }, [scene, wireframe, onShapeChange])
 
   // Toggle wireframe on all meshes if requested
   useEffect(() => {
@@ -93,6 +102,8 @@ function LoadingModel() {
 
 function ViewerLighting({ preset = 'studio' }: { preset?: LightingPreset }) {
   switch (preset) {
+    case 'display-case':
+      return null // DisplayCase brings its own lights.
     case 'dramatic':
       return (
         <>
@@ -130,6 +141,33 @@ function ViewerLighting({ preset = 'studio' }: { preset?: LightingPreset }) {
         </>
       )
   }
+}
+
+function DisplayCase({ stageRef, bottomY, showGround }: {
+  stageRef: RefObject<DisplayCaseStage | null>
+  bottomY: number
+  showGround: boolean
+}) {
+  const { gl, scene, invalidate } = useThree()
+  const [stage, setStage] = useState<DisplayCaseStage | null>(null)
+
+  useEffect(() => {
+    const next = createDisplayCaseStage(gl, scene)
+    stageRef.current = next
+    setStage(next)
+    return () => {
+      stageRef.current = null
+      next.dispose()
+      invalidate()
+    }
+  }, [gl, scene, stageRef, invalidate])
+
+  useLayoutEffect(() => {
+    stage?.setFloor(bottomY, showGround)
+    invalidate()
+  }, [stage, bottomY, showGround, invalidate])
+
+  return stage ? <primitive object={stage.group} dispose={null} /> : null
 }
 
 function GroundMirror({ frosted, bottomY }: { frosted: boolean; bottomY: number }) {
@@ -458,11 +496,16 @@ export function ModelViewer({
   const [bottomY, setBottomY] = useState(-1.1)
   const modelRef = useRef<Group>(null)
   const groundRef = useRef<Group>(null)
+  const stageRef = useRef<DisplayCaseStage | null>(null)
+  const shadowAngle = useRef(0)
   const interacting = useRef(false)
   const draggedAngle = useRef(0)
   const touch = useMemo(() => new SoftTouch(), [url])
   const invalidate = useThree((state) => state.invalidate)
   const isRotating = autoRotate && controlMode !== 'fps'
+
+  const ownStage = hasOwnStage(lighting)
+  const refreshShadow = useCallback(() => stageRef.current?.refreshShadow(), [])
 
   const turnModel = useCallback((angle: number) => {
     if (!modelRef.current) return
@@ -496,6 +539,10 @@ export function ModelViewer({
   // Runs after the rotation above, so the dents stay on the same spot of the model.
   useFrame((_, delta) => {
     if (!modelRef.current) return
+    if (shadowAngle.current !== modelRef.current.rotation.y) {
+      shadowAngle.current = modelRef.current.rotation.y
+      refreshShadow()
+    }
     modelRef.current.updateMatrixWorld()
     if (touch.update(delta, modelRef.current.matrixWorld)) invalidate()
   })
@@ -503,17 +550,20 @@ export function ModelViewer({
   return (
     <>
       <ViewerLighting preset={lighting} />
+      {ownStage && (
+        <DisplayCase stageRef={stageRef} bottomY={bottomY} showGround={showGround && groundType !== 'none'} />
+      )}
 
       <group ref={modelRef}>
         <ViewerErrorBoundary>
           <Suspense fallback={<LoadingModel />}>
-            <LoadedModel url={url} wireframe={wireframe} touch={touch} onBoundsCalculated={setBottomY} />
+            <LoadedModel url={url} wireframe={wireframe} touch={touch} onBoundsCalculated={setBottomY} onShapeChange={refreshShadow} />
           </Suspense>
         </ViewerErrorBoundary>
       </group>
 
       <group ref={groundRef}>
-        {showGround && groundType !== 'none' && (
+        {!ownStage && showGround && groundType !== 'none' && (
           groundType === 'mirror' || groundType === 'frosted-mirror'
             ? <GroundMirror frosted={groundType === 'frosted-mirror'} bottomY={bottomY} />
             : <GroundImage image={groundTexture} bottomY={bottomY} />

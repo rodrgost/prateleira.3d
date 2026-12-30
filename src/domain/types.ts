@@ -1,7 +1,7 @@
 export type ModelFormat = 'glb' | 'gltf'
 
 export type GroundType = 'image' | 'mirror' | 'frosted-mirror' | 'none' | 'grid' | 'shadow' | 'pedestal' | 'checker' | 'radial'
-export type LightingPreset = 'studio' | 'dramatic' | 'warm' | 'soft'
+export type LightingPreset = 'studio' | 'dramatic' | 'warm' | 'soft' | 'display-case'
 
 export interface ShelfViewerSettings {
   backgroundColor?: string

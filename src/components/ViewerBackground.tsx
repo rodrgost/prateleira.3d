@@ -1,9 +1,20 @@
 import { useThree } from '@react-three/fiber'
 import { useEffect, useState } from 'react'
 import { Color, type Texture } from 'three'
+import { DISPLAY_CASE_BACKDROP, hasOwnStage } from '../domain/displayCaseStage'
+import type { LightingPreset } from '../domain/types'
 import { fitBackgroundImage, loadBackgroundImage } from '../domain/backgroundImage'
 
-export function ViewerBackground({ image, color, blurred = false }: { image?: string; color: string; blurred?: boolean }) {
+interface ViewerBackgroundProps {
+  image?: string
+  color: string
+  blurred?: boolean
+  lighting?: LightingPreset
+}
+
+export function ViewerBackground({ lighting, blurred = false, ...chosen }: ViewerBackgroundProps) {
+  const image = hasOwnStage(lighting) ? undefined : chosen.image
+  const color = hasOwnStage(lighting) ? DISPLAY_CASE_BACKDROP : chosen.color
   const { scene, size, invalidate } = useThree()
   const [texture, setTexture] = useState<Texture | null>(null)
 
